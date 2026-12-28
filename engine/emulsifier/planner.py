@@ -12,8 +12,9 @@ ACAPELLA, BLEND, BRIDGE, ECHO = "acapella blend", "beatmatched blend", "drum bri
 FULL_STRETCH = 0.08     # whole song may be stretched this far
 VOCAL_STRETCH = 0.15    # isolated vocals may be stretched this far
 KEY_OK = 0.45           # key similarity (-1..1) needed before melodies may overlap
-SHIFTS = (0, -1, 1, -2, 2)
-BIAS = {ACAPELLA: 0.35, BLEND: 0.15, BRIDGE: 0.0, ECHO: -0.45}
+MAX_SHIFT = 2.0         # semitones, vocals only
+MAX_DETUNE = 0.25       # semitones apart before two bands sound sour together
+BIAS = {ACAPELLA: -0.1, BLEND: 0.15, BRIDGE: 0.0, ECHO: -0.45}
 
 
 @dataclass
@@ -25,7 +26,7 @@ class Plan:
     b_bars: int
     ratio: float          # bars of A per bar of B: 0.5, 1 or 2
     stretch: float        # speed change applied to A to match B; 0.05 = 5% faster
-    semitones: int
+    semitones: float      # includes the fine tuning difference between the recordings
     key_match: float
     score: float
 
@@ -42,15 +43,15 @@ def _windows(v: np.ndarray, n: int) -> np.ndarray:
     return (total[n:] - total[:-n]) / n
 
 
-def _key_table(a_chroma, b_chroma, shifts):
-    """Best key similarity and shift for every pair of windows."""
+def _key_table(a_chroma, b_chroma, shifts, detune=0.0):
+    """Best key similarity and whole-semitone shift for every pair of windows."""
     ka, kb = key_scores(a_chroma), key_scores(b_chroma)
     norm = lambda k: k / (np.linalg.norm(k, axis=-1, keepdims=True) + 1e-9)
     kb = norm(kb)
     best, chosen = None, None
     for s in shifts:
         moved = np.concatenate([np.roll(ka[:, :12], s, 1), np.roll(ka[:, 12:], s, 1)], 1)
-        sim = norm(moved) @ kb.T - 0.06 * abs(s)
+        sim = norm(moved) @ kb.T - 0.06 * abs(s + detune)
         if best is None:
             best, chosen = sim, np.zeros(sim.shape, int)
         else:
@@ -62,6 +63,8 @@ def _key_table(a_chroma, b_chroma, shifts):
 def candidates(a: Song, b: Song) -> list:
     found = []
     times_a, times_b = a.beats[a.downbeats], b.beats[b.downbeats]
+    detune = b.tuning - a.tuning
+    shifts = [s for s in range(-3, 4) if abs(s + detune) <= MAX_SHIFT]
     exit_from = a.peak[1]           # A must have finished its peak
     enter_by = b.peak[0]            # B must be fully in before its peak
 
@@ -90,9 +93,10 @@ def candidates(a: Song, b: Song) -> list:
                 len_a = (times_a[starts_a + na] - times_a[starts_a]) / na
                 len_b = (times_b[starts_b + nb] - times_b[starts_b]) / nb
                 voc_a, voc_b = _windows(a.vocal, na)[starts_a], _windows(b.vocal, nb)[starts_b]
+                opening = _windows(a.vocal, 2)[starts_a]
                 drive_a, drive_b = _windows(a.drive, na)[starts_a], _windows(b.drive, nb)[starts_b]
                 harm_b = _windows(b.harmony, nb)[starts_b]
-                sung, sung_shift = _key_table(_windows(a.melody, na)[starts_a], harm_b, SHIFTS)
+                sung, sung_shift = _key_table(_windows(a.melody, na)[starts_a], harm_b, shifts, detune)
                 played, _ = _key_table(_windows(a.harmony, na)[starts_a], harm_b, (0,))
                 length = {16: 0.05, 8: 0.1, 4: -0.1}[nb]
                 for x in np.flatnonzero(reg_a):
@@ -101,15 +105,15 @@ def candidates(a: Song, b: Song) -> list:
                         if best != ratio:
                             continue
                         i, j, off = int(starts_a[x]), int(starts_b[y]), abs(stretch)
-                        if (off <= VOCAL_STRETCH and sung[x, y] >= KEY_OK and voc_a[x] >= 0.5
+                        if (off <= VOCAL_STRETCH and sung[x, y] >= KEY_OK and voc_a[x] >= 0.5 and opening[x] >= 0.5
                                 and voc_b[y] <= 0.15 and drive_b[y] >= 0.75):
-                            quality = (0.3 * voc_a[x] + 0.3 * sung[x, y] - 1.5 * off
+                            quality = (0.8 * voc_a[x] + 0.3 * sung[x, y] - 1.5 * off
                                        - voc_b[y] + length)
                             add(ACAPELLA, i, na, j, nb, ratio, stretch,
-                                int(sung_shift[x, y]), float(sung[x, y]), quality)
+                                float(sung_shift[x, y] + detune), float(sung[x, y]), quality)
                         if off <= FULL_STRETCH and drive_a[x] >= 0.75 and drive_b[y] >= 0.5:
                             clash = min(voc_a[x], voc_b[y])
-                            if played[x, y] >= KEY_OK:
+                            if played[x, y] >= KEY_OK and abs(detune) <= MAX_DETUNE:
                                 add(BLEND, i, na, j, nb, ratio, stretch, 0, float(played[x, y]),
                                     0.4 * played[x, y] - 2 * off - 0.5 * clash + length)
                             if nb <= 8:

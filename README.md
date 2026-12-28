@@ -2,7 +2,7 @@
 
 Two songs in, one DJ-style transition out. Runs offline and free.
 
-**Status:** PC engine works on generated audio. Real-song listening tests are next.
+**Status:** PC engine renders real songs. Listening tests are in progress.
 
 | Folder | Purpose |
 |---|---|

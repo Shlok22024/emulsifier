@@ -30,7 +30,16 @@ def test_close_pair_gets_vocals_over_the_other_beat(a, close):
 def test_key_is_shifted_when_it_helps(a):
     b = synth.song("up", bpm=122, root=2, seed=2, vocals=((16, 56),))
     p = next(p for p in pl.choose(a, b, 4) if p.kind == pl.ACAPELLA)
-    assert p.semitones == 2
+    assert p.semitones == pytest.approx(2, abs=0.05)
+
+
+def test_detuned_recordings_are_corrected(a):
+    b = synth.song("sharp", bpm=122, root=0.4, seed=2, vocals=((16, 56),))
+    assert b.tuning - a.tuning == pytest.approx(0.4, abs=0.05)
+    plans = pl.candidates(a, b)
+    best = max((p for p in plans if p.kind == pl.ACAPELLA), key=lambda p: p.score)
+    assert best.semitones == pytest.approx(0.4, abs=0.05)
+    assert not any(p.kind == pl.BLEND for p in plans)
 
 
 def test_distant_tempo_falls_back_to_echo(a):

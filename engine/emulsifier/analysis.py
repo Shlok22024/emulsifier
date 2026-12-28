@@ -36,6 +36,7 @@ class Song:
     harmony: np.ndarray = field(default=None)      # per bar: 12 pitch classes, bass + other
     melody: np.ndarray = field(default=None)       # per bar: 12 pitch classes, vocals
     novelty: np.ndarray = field(default=None)      # per bar: 0..1, a new section starts here
+    tuning: float = 0.0                            # semitones above or below A = 440 Hz
     peak: tuple = (0, 0)                           # bars, end exclusive
 
     @property
@@ -185,16 +186,32 @@ def _db(p):
     return 10 * np.log10(np.asarray(p) + 1e-10)
 
 
-def _spectra(x: np.ndarray, times: np.ndarray):
+def find_tuning(x: np.ndarray) -> float:
+    """How far the recording sits from A = 440 Hz, in semitones (-0.5..0.5)."""
+    size = 16384
+    frames = np.lib.stride_tricks.sliding_window_view(x.mean(0), size)[::size]
+    total = 0j
+    for r in np.abs(np.fft.rfft(frames * np.hanning(size), axis=1)):
+        k = np.arange(int(110 * size / SR), int(2000 * size / SR))
+        k = k[(r[k] > r[k - 1]) & (r[k] >= r[k + 1]) & (r[k] > 0.05 * r.max())]
+        if len(k) == 0:
+            continue
+        lo, mid, hi = np.log(r[[k - 1, k, k + 1]] + 1e-9)
+        exact = k + 0.5 * (lo - hi) / (lo - 2 * mid + hi - 1e-12)
+        total += (r[k] * np.exp(2j * np.pi * 12 * np.log2(exact * SR / size / 440))).sum()
+    return float(np.angle(total) / (2 * np.pi)) if total else 0.0
+
+
+def _spectra(x: np.ndarray, times: np.ndarray, tuning: float = 0.0):
     """Per-bar pitch classes and coarse tone colour."""
     size, hop = 8192, 4096
     mono = np.pad(x.mean(0), (size // 2, size))
     frames = np.lib.stride_tricks.sliding_window_view(mono, size)[::hop]
     window = np.hanning(size).astype(np.float32)
     freq = np.fft.rfftfreq(size, 1 / SR)
-    tonal = np.where((freq > 60) & (freq < 4000))[0]
+    tonal = np.where((freq > 110) & (freq < 4000))[0]
     pitch = np.zeros((12, len(tonal)))
-    pitch[np.round(12 * np.log2(freq[tonal] / 440) + 9).astype(int) % 12, np.arange(len(tonal))] = 1
+    pitch[np.round(12 * np.log2(freq[tonal] / 440) + 9 - tuning).astype(int) % 12, np.arange(len(tonal))] = 1
     edges = np.searchsorted(freq, np.geomspace(50, 14000, 21))
     chroma, colour = [], []
     for i in range(0, len(frames), 512):
@@ -253,8 +270,10 @@ def describe(name, mix, stems, beats, downbeats, meter) -> Song:
     rhythm = _db(_spans(stems["drums"], times) + _spans(stems["bass"], times))
     song.drive = rhythm > max(np.percentile(rhythm, 90) - 14, -50)
 
-    song.harmony, colour = _spectra(stems["bass"] + song.stems["other"], times)
-    song.melody, _ = _spectra(stems["vocals"], times)
+    band = stems["bass"] + song.stems["other"]
+    song.tuning = find_tuning(band)
+    song.harmony, colour = _spectra(band, times, song.tuning)
+    song.melody, _ = _spectra(stems["vocals"], times, song.tuning)
     chroma = song.harmony / (np.linalg.norm(song.harmony, axis=1, keepdims=True) + 1e-9)
     features = np.concatenate([chroma * 2, (colour - colour.mean(0)) / (colour.std(0) + 1e-6) / 4,
                                _z(song.level)[:, None] / 2], axis=1)

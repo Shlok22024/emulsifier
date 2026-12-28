@@ -11,3 +11,4 @@ Recorded once. Not reopened without new information.
 - **D-007 · "Peak" means the first time the main chorus or drop plays in full.** A leaves only after its peak, B is fully in before its peak. Leaving late in A and skipping little of B is rewarded, but a repeat of a chorus can be used in or lost to the transition. · Provisional, awaiting listening tests
 - **D-008 · The louder song is turned down to match the quieter one.** Nothing is boosted or limited, so there is no added distortion. · Final
 - **D-009 · Music, mixes and models are never committed to git.** Songs are copyrighted and the files are large. · Final
+- **D-010 · Each recording's tuning is measured and corrected.** Real songs can sit up to half a semitone apart, which sounds sour when melodies overlap. Vocals are corrected; full blends are refused if the bands are more than 0.25 semitones apart. · Final

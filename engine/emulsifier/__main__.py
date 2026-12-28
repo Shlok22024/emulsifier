@@ -18,7 +18,7 @@ def clock(seconds: float) -> str:
 def report(a: Song, b: Song, p, mix) -> str:
     def about(s, label):
         lo, hi = (clock(s.bar_time(i)) for i in s.peak)
-        return f"{label}: {s.name}\n   {s.bpm:.1f} BPM, {s.key}, main peak guessed at {lo}-{hi}"
+        return f"{label}: {s.name}\n   {s.bpm:.1f} BPM, roughly {s.key}, main peak guessed at {lo}-{hi}"
 
     lines = [about(a, "A"), about(b, "B"), "", f"Transition: {p.kind}",
              f"In the mix: {clock(mix.start)}-{clock(mix.end)} of {clock(mix.audio.shape[1] / 44100)}",
@@ -26,7 +26,7 @@ def report(a: Song, b: Song, p, mix) -> str:
              f"B enters at: {clock(b.bar_time(p.b_start))} of {clock(b.duration)}"]
     if p.kind != ECHO:
         lines += [f"Length: {p.b_bars} bars", f"A's speed change: {p.stretch * 100:+.1f}%",
-                  f"A's pitch change: {p.semitones:+d} semitones", f"Key match: {p.key_match:.2f} (1 is perfect)"]
+                  f"A's pitch change: {p.semitones:+.2f} semitones", f"Key match: {p.key_match:.2f} (1 is perfect)"]
     return "\n".join(lines + [f"Score: {p.score:.2f}", ""])
 
 
