@@ -31,7 +31,7 @@ def _take(x, start, stop):
     return out
 
 
-def warp(x, src, dst, semitones=0):
+def warp(x, src, dst, semitones=0.0):
     """Fit x so that sample src[i] lands on dst[i]. Returns audio from dst[0]-EDGE to dst[-1]."""
     src, dst = np.asarray(src, float), np.asarray(dst, float)
     origin = int(round(dst[0])) - EDGE
@@ -48,7 +48,7 @@ def warp(x, src, dst, semitones=0):
         d0, d1 = int(round(dst[i])), int(round(dst[k]))
         speed = (src[k] - src[i]) / (dst[k] - dst[i])
         want = d1 - d0 + EDGE
-        if abs(speed - 1) < 1e-4 and not semitones:
+        if abs(speed - 1) < 1e-4 and abs(semitones) < 0.02:
             s0 = int(round(src[i]))
             piece = _take(x, s0 - EDGE, s0 - EDGE + want)
         else:
@@ -141,7 +141,7 @@ def _automation(p: Plan, a: Song, b: Song):
     gain_a = dict(vocals=[(0, 1), (quarter, 0), (n, 0)],
                   other=[(0, 1), (half, 0), (n, 0)],
                   bass=[(0, 1), (half - swap, 1), (half, 0), (n, 0)],
-                  drums=[(0, 1), (half, 1), (3 * quarter, 0), (n, 0)])
+                  drums=[(0, 1), (3 * quarter, 0.9), (n, 0)])
     gain_b = dict(drums=[(0, 0), (quarter, 0.8), (half, 1), (n, 1)],
                   bass=[(0, 0), (half - swap, 0), (half, 1), (n, 1)],
                   other=[(0, 0), (half - swap, 0), (half, 1), (n, 1)],
