@@ -32,9 +32,9 @@ The acapella blend lasts for the transition only. A full-song mashup is not part
 These numbers are ASSUMPTIONS to be tuned by listening.
 
 - **Tempo:** compare B's tempo with A's at half, normal and double speed, and use the closest. Up to 8% stretch counts as good. Between 8% and 15%, only isolated vocals may be stretched. Above 15%, use echo out.
-- **Where the stretch goes:** both songs play at their own speed outside the transition.
-- **Key:** shift A's transition audio by at most 2 semitones. If the keys still clash, drop A's melody and use a drum bridge.
-- **Length:** 8 or 16 bars, starting and ending on a downbeat.
+- **Where the stretch goes:** both songs play at their own speed outside the transition. In an acapella blend only A's vocals are stretched. In the other blends the tempo glides from A's to B's.
+- **Key:** in an acapella blend, A's vocals may shift by at most 2 semitones. Other blends are not shifted, because A would audibly jump in pitch. If keys clash, use a drum bridge.
+- **Length:** 4, 8 or 16 bars, starting and ending on a downbeat.
 - **Peaks:** the highest-energy sections of A and B are protected. A may not leave before its peak ends. B may not enter after its peak begins.
 - **Output:** 44.1 kHz stereo, 24-bit FLAC, loudness matched between songs, no clipping.
 
@@ -51,8 +51,8 @@ These numbers are ASSUMPTIONS to be tuned by listening.
 ## Phases
 
 ### 1. Engine on PC
-- [ ] One command takes two songs and writes one FLAC and a report.
-- [ ] Automated tests pass: beat alignment, protected peaks, no clipping, fallback for impossible pairs.
+- [x] One command takes two songs and writes one FLAC and a report.
+- [x] Automated tests pass: beat alignment, protected peaks, no clipping, fallback for impossible pairs.
 - [ ] About 10 real pairs rendered, including deliberately bad ones.
 - [ ] Shlok listens on IEMs. **Gate: phase 2 starts only when he is happy with the mixes.**
 
