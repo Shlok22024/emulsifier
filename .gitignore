@@ -1,0 +1,17 @@
+# Music and rendered mixes stay on this PC
+songs/*
+output/*
+!songs/.gitkeep
+!output/.gitkeep
+*.flac
+*.mp3
+*.wav
+*.m4a
+
+# Downloaded models (see README)
+models/*
+!models/.gitkeep
+
+engine/.venv/
+__pycache__/
+.pytest_cache/
