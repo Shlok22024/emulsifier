@@ -9,50 +9,52 @@ Pick two songs, get one new audio file in which song A moves into song B the way
 
 ## What a good mix means here
 
-1. The beats line up during the transition, downbeat on downbeat.
-2. The peaks of both songs (main chorus or drop) play in full. Neither song is chopped in half just to make the join easy.
-3. Two lead vocals never fight each other.
-4. Any pair produces a mix. A difficult pair gets a simpler transition, not a bad blend or an error.
+1. The whole mix is about 3 minutes, 3:30 at most, with a good part of both songs.
+2. A plays one full peak (chorus or drop) before it leaves. B plays one full peak after it arrives.
+3. A never cuts out all at once, and the energy never dips on the way across.
+4. B arrives on a part people recognise: its beat drop or main riff, not a lone opening note.
+5. The beats line up, downbeat on downbeat.
+6. Any pair produces a mix. A difficult pair gets an echo out, not a bad blend or an error.
 
 ## Transition types
 
-The engine scores each type for the pair and uses the best. "Try another version" uses the next best.
+Each version uses a different one where possible, best first.
 
-| Type | What you hear | Used when |
+| Type | What you hear | Round 1 verdict |
 |---|---|---|
-| **Acapella blend** | A's vocals carry on over B's drums and bass, then B takes over | Tempo and key can be matched, A has a clear vocal phrase, B has a stretch without lead vocals |
-| **Beatmatched blend** | A's and B's beats run together, bass swaps from A to B on a downbeat | Tempo can be matched, but there is no good vocal phrase |
-| **Drum bridge** | A thins out to drums, B comes in over them | Tempos match, keys clash |
-| **Echo out** | A's last phrase echoes away, B starts on its downbeat | Tempos are too far apart |
+| **Drum bridge** | A thins to its drums, which carry on until B's beat or riff lands, then fade under it | Best. Had a dip before B landed, now fixed |
+| **Gradual handover** | A's vocals fade slowly over its own drums and bass while the tempo moves to B's. B's riff lands on A's drums, then B's drums take over | New, from Shlok's description |
+| **Echo out** | A's last beat echoes away, B starts on its beat | Approved, do not change the effect |
 
-The acapella blend lasts for the transition only. A full-song mashup is not part of version 1.
+Vocals alone over the other song's beat (round 1) was dropped: it sounded abrupt or dull.
 
-## Starting rules
+## Rules
 
-These numbers are ASSUMPTIONS to be tuned by listening.
+Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 
-- **Tempo:** compare B's tempo with A's at half, normal and double speed, and use the closest. Up to 8% stretch counts as good. Between 8% and 15%, only isolated vocals may be stretched. Above 15%, use echo out.
-- **Where the stretch goes:** both songs play at their own speed outside the transition. In an acapella blend only A's vocals are stretched. In the other blends the tempo glides from A's to B's.
-- **Key:** in an acapella blend, A's vocals may shift by at most 2 semitones. Other blends are not shifted, because A would audibly jump in pitch. If keys clash, use a drum bridge.
-- **Length:** 4, 8 or 16 bars, starting and ending on a downbeat.
-- **Peaks:** the highest-energy sections of A and B are protected. A may not leave before its peak ends. B may not enter after its peak begins.
-- **Output:** 44.1 kHz stereo, 24-bit FLAC, loudness matched between songs, no clipping.
+- **Length:** 50-105 s of each song, about 80 s ideally. A starts from its beginning if a good exit comes early enough, otherwise partway in, on a clean bar.
+- **Tempo:** half, normal or double time, up to 8% apart. Further apart uses echo out. The tempo glides before B lands, then B plays at its own speed.
+- **Landing:** the bar where B's drums, bass and melody arrive together. B's intro is heard before that only if it is busy enough (5 notes per bar).
+- **Notes:** if keys or tuning clash, the two songs' bass lines swap instead of overlapping.
+- **Volume:** the louder excerpt is turned down. B is then lifted by up to 6 dB as it lands if it would sound weaker than A, easing off over 24 bars.
+- **Echo:** A must leave on a loud beat, so there is something to echo.
+- **Output:** 44.1 kHz stereo, 24-bit FLAC, no clipping.
 
 ## Engine steps
 
 1. Read both files.
 2. Find beats and downbeats (Beat This!).
 3. Split into vocals, drums, bass and other (HTDemucs).
-4. Find key, energy, vocal phrases and protected peaks (own code).
+4. Find key, tuning, energy, vocals, peaks and landing points (own code).
 5. Score every allowed exit point, entry point and transition type (own code).
-6. Stretch and pitch shift the transition audio (Signalsmith Stretch).
+6. Stretch the transition audio (Signalsmith Stretch).
 7. Render the FLAC, plus a small text report saying what was chosen and why.
 
 ## Phases
 
 ### 1. Engine on PC
 - [x] One command takes two songs and writes one FLAC and a report.
-- [x] Automated tests pass: beat alignment, protected peaks, no clipping, fallback for impossible pairs.
+- [x] Automated tests pass: beat alignment, full peaks, no dips, no clipping, fallback for impossible pairs.
 - [ ] About 10 real pairs rendered, including deliberately bad ones.
 - [ ] Shlok listens on IEMs. **Gate: phase 2 starts only when he is happy with the mixes.**
 
