@@ -5,7 +5,8 @@ import synth
 from emulsifier import planner as pl
 from emulsifier.__main__ import next_version, short_title
 from emulsifier.audio import SR
-from emulsifier.render import CEILING, _automation, _grids, render, warp
+from emulsifier.analysis import describe
+from emulsifier.render import CEILING, _automation, _grids, pickup_time, render, vocal_stop, warp
 
 
 @pytest.fixture(scope="module")
@@ -72,6 +73,41 @@ def test_both_beats_line_up(pair):
     grid = dst[p.lead * 4 + 1:-1] + 529
     gap = hits(warp(a.stems["drums"], src_a, dst), grid) - hits(warp(b.stems["drums"], src_b, dst), grid)
     assert np.abs(gap).max() < 8
+
+
+def with_vocals(phrases):
+    """A 120 BPM song whose singer is heard only during these (first beat, end beat) spans."""
+    stems, beats, down = synth.make(bpm=120, bars=72, vocals=())
+    t = np.arange(stems["vocals"].shape[1]) / SR
+    time = lambda beat: np.interp(beat, np.arange(len(beats)), beats)
+    on = sum(((t >= time(s)) & (t < time(e))).astype(np.float32) for s, e in phrases)
+    stems["vocals"] = np.tile(0.1 * np.sin(2 * np.pi * 440 * t) * on, (2, 1)).astype(np.float32)
+    return describe("sung", sum(stems.values()), stems, beats, down, 4)
+
+
+@pytest.mark.parametrize("phrases, expected", [
+    ([(100, 191), (204, 240)], 7.75),               # long pause at the landing: stop there
+    ([(100, 191), (195, 195.12), (204, 240)], 7.75),    # a tiny blip does not count as singing
+    ([(100, 190), (191, 198), (199, 240)], 9.5),    # sings across the landing: finish that line
+])
+def test_singer_stops_at_the_end_of_a_line(phrases, expected):
+    b = synth.song("b", bpm=126, bars=72, drop=8, vocals=((20, 56),))
+    p = pl.Plan(pl.HANDOVER, 0, 40, 8, 8, 8, 48)
+    assert vocal_stop(with_vocals(phrases), b, p) == pytest.approx(expected, abs=0.06)
+
+
+def test_singer_makes_way_for_the_next_singer():
+    a = with_vocals([(100, 190), (191, 198), (199, 240)])
+    b = synth.song("b", bpm=126, bars=72, drop=8, vocals=((9, 56),))
+    assert vocal_stop(a, b, pl.Plan(pl.HANDOVER, 0, 40, 8, 8, 8, 48)) <= 9
+
+
+@pytest.mark.parametrize("early, beats_before", [(0.0, 0), (0.6, 1), (1.4, 2)])
+def test_riff_pickup_is_kept(early, beats_before):
+    stems, beats, down = synth.make(bpm=120, bars=72, drop=8)
+    stems["other"][:, :int((beats[32] - early * 0.5) * SR)] = 0
+    b = describe("riff", sum(stems.values()), stems, beats, down, 4)
+    assert pickup_time(b, 8) == pytest.approx(b.beats[32 - beats_before], abs=0.001)
 
 
 @pytest.mark.parametrize("kind", [pl.HANDOVER, pl.BRIDGE])

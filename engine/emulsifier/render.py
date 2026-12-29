@@ -110,19 +110,84 @@ def _grids(a: Song, b: Song, p: Plan):
     return src_a, src_b, np.concatenate([[0], np.cumsum(lengths)])
 
 
-def _automation(p: Plan):
+def _frames(x, start, stop, step=0.02):
+    """Level in dB for every 20 ms between two times in seconds."""
+    n = max(1, int(round((stop - start) / step)))
+    x = _take(x, int(start * SR), int(start * SR) + n * int(step * SR))
+    return 10 * np.log10((x ** 2).mean(0).reshape(n, -1).mean(1) + 1e-10)
+
+
+def vocal_stop(a: Song, b: Song, p: Plan) -> float:
+    """Where A's singer should stop, in output bars: at the end of a line, never mid-word.
+
+    If the singer pauses for a bar or more around the landing, that is the natural stop.
+    Otherwise they finish their current line over B's beat, unless B's singer comes in first.
+    """
+    src_a, _, dst = _grids(a, b, p)
+    bars_at = np.arange(len(dst)) * (p.lead + p.tail) / (len(dst) - 1)
+    first, last = p.lead - 1, p.lead + 2.5
+    d = b.downbeats[p.b_land]
+    singing = np.flatnonzero(b.vocal_beat[d:d + int(2.5 * b.meter)])
+    if len(singing):
+        last = p.lead + singing[0] / b.meter
+    t0, t1 = (np.interp(v, bars_at, src_a) / SR for v in (first, p.lead + p.tail))
+    level = _frames(a.stems["vocals"], t0, t1)
+    loud = np.percentile(_frames(a.stems["vocals"], a.bar_time(max(0, p.a_exit - 8)), t1), 90)
+    quiet = np.concatenate([[False], level < loud - 16, [False]])
+    edges = np.flatnonzero(np.diff(quiet.astype(int)))
+    # A blip under 0.1 s inside a pause is separation noise, not singing.
+    blip = np.flatnonzero(edges[2::2] - edges[1:-1:2] < 5)
+    edges = np.delete(edges, np.concatenate([2 * blip + 1, 2 * blip + 2]))
+    to_bar = lambda f: float(np.interp((t0 + f * 0.02) * SR, src_a, bars_at))
+    gaps = [(to_bar(s), to_bar(e)) for s, e in zip(edges[::2], edges[1::2]) if e - s >= 9]
+    gaps = [g for g in gaps if g[0] <= last]
+    for start, end in gaps:
+        if end - start >= 1:
+            return max(start, first)
+    after = [s for s, _ in gaps if s >= p.lead + 0.5]
+    before = [s for s, _ in gaps if s < p.lead + 0.5]
+    return after[0] if after else before[-1] if before else float(min(last, p.lead + 1))
+
+
+def pickup_time(b: Song, bar: int) -> float:
+    """Start of the beat where a riff that leads into this bar begins, at most one bar early."""
+    d = b.downbeats[bar]
+    if d < b.meter:
+        return b.bar_time(bar)
+    notes = b.stems["bass"] + b.stems["other"]
+    here = float(b.beats[d])
+    riff = np.median(_frames(notes, here, float(b.beats[d + b.meter])))
+    lead_in = _frames(notes, float(b.beats[d - b.meter]), here) > riff - 12
+    # Walk back from the bar line through the riff, allowing tiny gaps between notes.
+    first, silent = len(lead_in), 0
+    for i in range(len(lead_in) - 1, -1, -1):
+        silent = 0 if lead_in[i] else silent + 1
+        if silent > 4:
+            break
+        if lead_in[i]:
+            first = i
+    if first <= 4:      # already playing a full bar earlier, so this is not a pickup
+        return here
+    began = here - (len(lead_in) - first) * 0.02
+    before = b.beats[:d + 1][b.beats[:d + 1] <= began + 0.03]
+    return float(before[-1])
+
+
+def _automation(p: Plan, stop: float = None):
     """Per-stem gain points in output bars. A never loses its whole band at once."""
     land, end = p.lead, p.lead + p.tail
+    stop = land if stop is None else stop
     on = [(0, 1), (end, 1)]
     if p.kind == HANDOVER:
         mid = land + p.tail / 2
-        gain_a = dict(vocals=[(0, 1), (land / 2, 0.85), (land, 0), (end, 0)],
+        gain_a = dict(vocals=[(0, 1), (stop, 1), (stop + 0.04, 0), (end, 0)],
                       other=[(0, 1), (land / 2, 0), (end, 0)],
                       bass=[(0, 1), (land, 0.8), (mid - 0.05, 0.8), (mid, 0), (end, 0)],
                       drums=[(0, 1), (land / 2, CARRY), (land, CARRY), (mid, 1), (end, 0)])
         rise = [(0, 0), (land / 2, 0), (land - 0.25, 0.8), (land, 1), (end, 1)] if p.intro else \
                [(0, 0), (land - 0.5, 0), (land - 0.45, 1), (end, 1)]
-        gain_b = dict(other=rise, vocals=[(0, 0), (land - 0.5, 0), (land, 1), (end, 1)],
+        sing = max(land, stop)
+        gain_b = dict(other=rise, vocals=[(0, 0), (sing - 0.05, 0), (sing, 1), (end, 1)],
                       bass=[(0, 0), (mid - 0.05, 0), (mid, 1), (end, 1)],
                       drums=[(0, 0), (land - 0.02, 0), (land, 0.5), (mid, 1), (end, 1)])
         if p.notes_clash:       # hand the bass line over the moment B's notes arrive
@@ -178,7 +243,7 @@ def render(a: Song, b: Song, p: Plan) -> Mix:
         d = a.downbeats[p.a_exit]
         beat = int(np.median(np.diff(a.beats[max(0, d - a.meter):d + 1])) * SR)
         resume, join = land, size_a + beat * a.meter
-        pre = min(land, EDGE)
+        pre = min(land, land - int(pickup_time(b, p.b_land) * SR) + EDGE)
         layers, start = {}, size_a
     else:
         src_a, src_b, dst = _grids(a, b, p)
@@ -186,7 +251,7 @@ def render(a: Song, b: Song, p: Plan) -> Mix:
         size = int(dst[-1])
         resume, join, start = int(round(b.bar_time(p.b_land + p.tail) * SR)), size_a + size, size_a
         pre = EDGE
-        auto_a, auto_b = _automation(p)
+        auto_a, auto_b = _automation(p, vocal_stop(a, b, p) if p.kind == HANDOVER else None)
         layers = {k: np.zeros((2, size + EDGE), np.float32) for k in "ab"}
         for key, song, src, auto, gain in (("a", a, src_a, auto_a, gain_a),
                                            ("b", b, src_b, auto_b, gain_b * lift)):
