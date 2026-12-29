@@ -24,7 +24,7 @@ Each version uses a different one where possible, best first.
 |---|---|---|
 | **Drum bridge** | A thins to its drums, which carry on until B's beat or riff lands, then fade under it | Approved in both directions, round 2 |
 | **Gradual handover** | A's vocals carry on over its own drums and bass while the tempo moves to B's, and stop at the end of a line. B's riff lands on A's drums, then B's drums take over | Approved in both directions, round 3 |
-| **Echo out** | A's last beat echoes away, B starts on its beat | Effect approved. B now keeps the notes that lead into its riff, awaiting round 3 |
+| **Echo out** | A's last beat echoes away, B starts on its beat | Effect approved. B keeps the notes that lead into its riff, without drums. Approved |
 
 Vocals alone over the other song's beat (round 1) was dropped: it sounded abrupt or dull.
 
@@ -58,6 +58,29 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - [x] Automated tests pass: beat alignment, full peaks, no dips, no clipping, fallback for impossible pairs.
 - [ ] About 10 real pairs rendered, including deliberately bad ones.
 - [ ] Shlok listens on IEMs. **Gate: phase 2 starts only when he is happy with the mixes.**
+
+### Next: more song pairs
+- [ ] Shlok adds songs and names combinations as `Song A -> Song B`.
+- [ ] Two mixes per combination, in different styles, best first. Where possible one starts song A from its beginning and the other partway in.
+- [ ] Batches of 4-5 combinations. Fix what he finds before the next batch.
+
+### Proposed output folders (not built yet, awaiting Shlok's OK)
+```
+output/
+  Overview.txt                      every combination: style, length, score, status
+  Beat It x Y Que Fue/              one folder per combination, first song first
+    Beat It x Y Que Fue - V1.flac   only the current mixes
+    Beat It x Y Que Fue - V2.flac
+    Notes.txt                       how each was made, score, feedback, needs its beginning or not
+    Older/                          replaced mixes, e.g. "... - V1 (first try).flac"
+```
+
+### Ideas for the app
+- Listen first, save after. An unsaved mix is temporary. Saved mixes go to the phone's Music folder.
+- Save as "Best quality" or "Smaller file". Measured on three real mixes of about 3 minutes:
+  24-bit FLAC 31-34 MB, 16-bit FLAC 16-18 MB, highest-rate MP3 about 7 MB.
+  24-bit at maximum effort saves only about 2%. 16-bit is CD quality, the same as Shlok's Beat It file; the difference is at -96 dB, below hearing.
+- Shlok's rule: no compression that costs sound quality, unless the user picks it.
 
 ### Before release: where should song A start?
 Deferred until the engine is finished, proposed 2026-12-28. Some songs need their opening (Beat It), others work from any strong section (Y Que Fue).
