@@ -32,8 +32,12 @@ def test_key_vocals_and_peak():
     s = synth.song(root=9, mode="minor", vocals=((8, 56),))
     assert s.key == "A minor"
     assert s.vocal[:8].max() == 0 and s.vocal[8:56].min() == 1 and s.vocal[56:].max() == 0
-    a, b = s.peak
-    assert a <= 17 and b >= 23 and b <= 28
+    assert any(a <= 17 and 23 <= b <= 28 for a, b, _ in s.peaks)
+
+
+def test_beat_drop_is_found():
+    s = synth.song(drop=8)
+    assert int(np.argmax(s.arrival)) == 8 and s.phrase == 0
 
 
 def test_stems_add_up_to_mix():

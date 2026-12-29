@@ -9,8 +9,9 @@ SCALE = {"major": (0, 4, 7), "minor": (0, 3, 7)}
 
 
 def make(bpm=120.0, root=0, mode="major", bars=64, chorus=((16, 24), (40, 48)), vocals=((8, 56),),
-         lead=0.2, drift=0.0, meter=4, seed=0):
-    """Return stems, beat times and downbeat indices. drift is the tempo swing, e.g. 0.01."""
+         lead=0.2, drift=0.0, meter=4, seed=0, drop=0):
+    """Return stems, beat times and downbeat indices. drift is the tempo swing, e.g. 0.01.
+    Before bar `drop` only a soft chord plays."""
     rng = np.random.default_rng(seed)
     count = bars * meter + 1
     steps = 60 / bpm * (1 + drift * np.sin(np.arange(count - 1) / 9))
@@ -36,8 +37,9 @@ def make(bpm=120.0, root=0, mode="major", bars=64, chorus=((16, 24), (40, 48)), 
     for i in range(count - 1):
         bar, length = i // meter, steps[i]
         gain = 1.0 if any(a <= bar < b for a, b in chorus) else 0.55
-        add("drums", beats[i], gain * (snare if i % meter in (1, 3) else kick))
-        add("bass", beats[i], tone([chord[0] / 4], length * 0.9, 0.12 * gain))
+        if bar >= drop:
+            add("drums", beats[i], gain * (snare if i % meter in (1, 3) else kick))
+            add("bass", beats[i], tone([chord[0] / 4], length * 0.9, 0.12 * gain))
         shift = (0, 5, 7, 0)[bar % 4]
         add("other", beats[i], tone([f * 2 ** (shift / 12) for f in chord], length, 0.03 * gain))
         if any(a <= bar < b for a, b in vocals):

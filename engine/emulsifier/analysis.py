@@ -12,6 +12,7 @@ from .audio import SR, load, loudness
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = ROOT / "models"
 CACHE = ROOT / "engine" / ".cache"
+PEAK_MARGIN = -0.55      # how close to the best section another must score to count as a peak
 STEMS = ("drums", "bass", "other", "vocals")
 
 MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
@@ -32,12 +33,15 @@ class Song:
     level: np.ndarray = field(default=None)        # per bar: loudness in dB
     vocal: np.ndarray = field(default=None)        # per bar: share of beats with vocals
     vocal_beat: np.ndarray = field(default=None)   # per beat: vocals present
+    beat_level: np.ndarray = field(default=None)   # per beat: loudness in dB
     drive: np.ndarray = field(default=None)        # per bar: drums or bass clearly present
     harmony: np.ndarray = field(default=None)      # per bar: 12 pitch classes, bass + other
-    melody: np.ndarray = field(default=None)       # per bar: 12 pitch classes, vocals
     novelty: np.ndarray = field(default=None)      # per bar: 0..1, a new section starts here
     tuning: float = 0.0                            # semitones above or below A = 440 Hz
-    peak: tuple = (0, 0)                           # bars, end exclusive
+    arrival: np.ndarray = field(default=None)      # per bar: 0..1, the band lands here
+    onsets: np.ndarray = field(default=None)       # per bar: notes started by "other"
+    phrase: int = 0                                # 8-bar phrases start at this bar, modulo 8
+    peaks: list = field(default_factory=list)      # (first bar, end bar, strength <= 0)
 
     @property
     def bars(self) -> int:
@@ -228,12 +232,12 @@ def _z(v):
     return (v - v.mean()) / (v.std() + 1e-6)
 
 
-def find_peak(level, vocal, features) -> tuple:
-    """The main chorus or drop: loud, sung and repeated. A best guess, not a certainty."""
+def find_peaks(level, vocal, features) -> list:
+    """Choruses and drops as (first bar, end bar, strength): loud, sung and repeated. Best guesses."""
     n = len(level)
     w = max(1, min(8, n // 4))
     if n <= 2 * w:
-        return 0, n
+        return [(0, n, 0.0)]
     unit = features - features.mean(0)
     windows = np.array([unit[i:i + w].ravel() for i in range(n - w + 1)])
     windows /= np.linalg.norm(windows, axis=1, keepdims=True) + 1e-9
@@ -242,13 +246,49 @@ def find_peak(level, vocal, features) -> tuple:
     repeat = np.array([np.sort(s[m])[-2:].mean() if m.sum() >= 2 else 0 for s, m in zip(sim, far)])
     mean = lambda v: np.convolve(v, np.ones(w) / w, "valid")
     score = _z(mean(level)) + 0.4 * _z(mean(vocal)) + 0.4 * _z(repeat)
-    first = int(np.flatnonzero(score >= score.max() - 0.3)[0])
-    a, b = first, first
-    while b + 1 < len(score) and score[b + 1] >= score.max() - 0.5 and b + 1 + w - a <= 24:
-        b += 1
-    while a > 0 and score[a - 1] >= score.max() - 0.5 and b + w - (a - 1) <= 24:
-        a -= 1
-    return a, b + w
+    score -= score.max()
+    peaks, i = [], 0
+    while i < len(score):
+        if score[i] < PEAK_MARGIN:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(score) and score[j + 1] >= PEAK_MARGIN:
+            j += 1
+        # Songs that stay at full energy give one very long run, so split it into 16-bar parts.
+        start, end = i, j + w
+        while end - start > 24:
+            peaks.append((start, start + 16, float(score[start:start + 16 - w + 1].max())))
+            start += 16
+        peaks.append((start, end, float(score[start:end - w + 1].max())))
+        i = j + w
+    return peaks
+
+
+def find_arrivals(stem_level, level) -> np.ndarray:
+    """Per bar, 0..1: how much the band lands here, e.g. a beat drop or a riff coming in."""
+    active = np.array([np.clip((v - np.percentile(v, 90) + 14) / 10, 0, 1) for v in stem_level]).sum(0)
+    out = np.zeros(len(level))
+    for i in range(len(level) - 3):
+        after, before = active[i:i + 4].mean(), active[max(0, i - 4):i].mean() if i else 0.0
+        jump = level[i:i + 4].mean() - level[max(0, i - 4):i].mean() if i else 10.0
+        if active[i] >= 1.5 and after >= 1.5:
+            size = 0.7 * max(0, after - before) / 3 + 0.3 * np.clip(jump / 8, 0, 1)
+            out[i] = size * min(1, active[i] / after)       # a short pickup is not the landing
+    # Keep only the bar where it happens, not its neighbours.
+    return np.where([v >= out[max(0, i - 2):i + 3].max() for i, v in enumerate(out)], out, 0)
+
+
+def count_onsets(x, times) -> np.ndarray:
+    """Notes starting per bar. A lone ringing note scores near zero, a riff scores high."""
+    hop = 512
+    mono = x.mean(0)
+    n = len(mono) // hop
+    env = np.sqrt((mono[:n * hop].reshape(n, hop) ** 2).mean(1))
+    hits = np.append(0, (np.diff(np.log(env + 1e-3)) > 0.25) & (env[1:] > 0.01))
+    total = np.concatenate([[0], np.cumsum(hits)])
+    f = np.clip((times * SR / hop).astype(int), 0, n)
+    return total[f[1:]] - total[f[:-1]]
 
 
 def describe(name, mix, stems, beats, downbeats, meter) -> Song:
@@ -262,6 +302,7 @@ def describe(name, mix, stems, beats, downbeats, meter) -> Song:
 
     beat_times = np.append(beats, beats[-1] + np.median(np.diff(beats)))
     voice, whole = _db(_spans(stems["vocals"], beat_times)), _db(_spans(mix, beat_times))
+    song.beat_level = whole
     loud_voice = np.percentile(voice, 95)
     song.vocal_beat = (voice > loud_voice - 20) & (voice > whole - 18) & (voice > -55)
     song.vocal = np.array([song.vocal_beat[a:b].mean() for a, b in zip(downbeats[:-1], downbeats[1:])])
@@ -273,7 +314,6 @@ def describe(name, mix, stems, beats, downbeats, meter) -> Song:
     band = stems["bass"] + song.stems["other"]
     song.tuning = find_tuning(band)
     song.harmony, colour = _spectra(band, times, song.tuning)
-    song.melody, _ = _spectra(stems["vocals"], times, song.tuning)
     chroma = song.harmony / (np.linalg.norm(song.harmony, axis=1, keepdims=True) + 1e-9)
     features = np.concatenate([chroma * 2, (colour - colour.mean(0)) / (colour.std(0) + 1e-6) / 4,
                                _z(song.level)[:, None] / 2], axis=1)
@@ -281,7 +321,11 @@ def describe(name, mix, stems, beats, downbeats, meter) -> Song:
     for i in range(1, song.bars):
         novelty[i] = np.linalg.norm(features[max(0, i - 4):i].mean(0) - features[i:i + 4].mean(0))
     song.novelty = novelty / (novelty.max() + 1e-9)
-    song.peak = find_peak(song.level, song.vocal, features)
+    song.peaks = find_peaks(song.level, song.vocal, features)
+    song.arrival = find_arrivals([_db(_spans(song.stems[k], times)) for k in ("drums", "bass", "other")],
+                                 song.level)
+    song.phrase = int(np.argmax([(song.novelty + 2 * song.arrival)[r::8].sum() for r in range(8)]))
+    song.onsets = count_onsets(song.stems["other"], times)
     return song
 
 
