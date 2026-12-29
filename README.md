@@ -21,7 +21,7 @@ From the `engine` folder:
 .venv\Scripts\python -m emulsifier "..\songs\First.flac" "..\songs\Second.flac" --versions 3
 ```
 
-Mixes are saved in `output/` as `First x Second - V1.flac` and so on, about 3 minutes long, each with a text file saying what was chosen. Existing mixes are never overwritten.
+Mixes are about 3 minutes long and are saved as `output/First x Second/First x Second - V1.flac` and so on. `Notes.txt` in the same folder says how each was made and has room for a score and feedback. `output/Overview.txt` lists every combination. Existing mixes are never overwritten.
 The first run of a song is slower. Its analysis is then kept in `engine/.cache` (about 170 MB for a 4-minute song, safe to delete).
 
 ## Setup on another PC

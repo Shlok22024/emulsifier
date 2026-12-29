@@ -3,7 +3,7 @@ import pytest
 
 import synth
 from emulsifier import planner as pl
-from emulsifier.__main__ import next_version, short_title
+from emulsifier.__main__ import short_title
 from emulsifier.audio import SR
 from emulsifier.analysis import describe
 from emulsifier.render import CEILING, _automation, _grids, pickup_time, render, vocal_stop, warp
@@ -139,11 +139,8 @@ def test_drums_and_bass_never_all_stop(kind, clash, intro):
         assert (np.minimum(at(gain_a, "bass"), at(gain_b, "bass")) < 0.5).all()
 
 
-def test_names(tmp_path):
+def test_names():
     assert short_title("05 Beat It") == "Beat It"
     assert short_title("Don Miguelo - Y que Fue_ (AJAY Adams Family Halloween Edit Intro)") == "Y Que Fue"
     assert short_title("99 Problems") == "99 Problems"
     assert short_title("01 - Artist - Song [Remastered]") == "Song"
-    assert next_version(tmp_path, "A x B") == 1
-    (tmp_path / "A x B - V2.flac").touch()
-    assert next_version(tmp_path, "A x B") == 3

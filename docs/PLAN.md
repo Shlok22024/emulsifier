@@ -64,7 +64,7 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - [ ] Two mixes per combination, in different styles, best first. Where possible one starts song A from its beginning and the other partway in.
 - [ ] Batches of 4-5 combinations. Fix what he finds before the next batch.
 
-### Proposed output folders (not built yet, awaiting Shlok's OK)
+### Output folders
 ```
 output/
   Overview.txt                      every combination: style, length, score, status

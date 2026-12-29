@@ -7,7 +7,8 @@ import time
 from pathlib import Path
 
 from .analysis import ROOT, Song, analyse
-from .audio import SR, save
+from .audio import SR
+from .library import add_mix
 from .planner import ECHO, choose
 from .render import render
 
@@ -26,12 +27,6 @@ def short_title(name: str) -> str:
     return title[:40].strip() or name[:40].strip()
 
 
-def next_version(folder: Path, base: str) -> int:
-    """Never overwrite a mix that may still be under review."""
-    used = [int(m[1]) for f in folder.glob("*.flac") if (m := re.fullmatch(re.escape(base) + r" - V(\d+)", f.stem))]
-    return max(used, default=0) + 1
-
-
 def report(a: Song, b: Song, p, mix) -> str:
     start = 0.0 if p.a_in == 0 else a.bar_time(p.a_in)
     lines = [f"{short_title(a.name)}: {a.bpm:.1f} BPM, plays {clock(start)}-{clock(a.bar_time(p.a_exit))}",
@@ -41,7 +36,7 @@ def report(a: Song, b: Song, p, mix) -> str:
              f"Mix length: {clock(mix.audio.shape[1] / SR)}"]
     if p.kind != ECHO:
         lines += [f"Tempo change: {p.stretch * 100:+.1f}%", f"Notes would clash: {'yes' if p.notes_clash else 'no'}"]
-    return "\n".join(lines + [f"Score: {p.score:.2f}", ""])
+    return "\n".join(lines + [f"Engine rating: {p.score:.2f}", ""])
 
 
 def main() -> int:
@@ -61,13 +56,10 @@ def main() -> int:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     base = f"{short_title(a.name)} x {short_title(b.name)}"
-    first = next_version(args.out, base)
-    for n, plan in enumerate(choose(a, b, args.versions), first):
+    for plan in choose(a, b, args.versions):
         mix = render(a, b, plan)
-        target = args.out / f"{base} - V{n}.flac"
-        save(target, mix.audio)
         text = report(a, b, plan, mix)
-        target.with_suffix(".txt").write_text(text, encoding="utf-8")
+        target = add_mix(args.out, base, mix.audio, plan.kind, clock(mix.audio.shape[1] / SR), text)
         print(f"\n{target}\n{text}")
     print(f"Done in {time.time() - began:.0f} s")
     return 0
