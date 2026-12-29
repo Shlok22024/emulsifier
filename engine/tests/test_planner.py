@@ -1,18 +1,19 @@
-import numpy as np
 import pytest
 
 import synth
 from emulsifier import planner as pl
+from emulsifier.analysis import describe
+from emulsifier.audio import SR
 
 
 @pytest.fixture(scope="module")
 def a():
-    return synth.song("a", bpm=120, vocals=((8, 60),))
+    return synth.song("a", bpm=120, bars=72, vocals=((8, 64),))
 
 
 @pytest.fixture(scope="module")
-def close():
-    return synth.song("close", bpm=126, seed=1, vocals=((16, 56),))
+def b():
+    return synth.song("b", bpm=126, bars=72, seed=1, drop=8, vocals=((16, 56),))
 
 
 def test_half_and_double_time():
@@ -21,53 +22,52 @@ def test_half_and_double_time():
     assert pl.tempo_match(3.0, 1.5) == (0.5, 0.0)
 
 
-def test_close_pair_gets_vocals_over_the_other_beat(a, close):
-    p = pl.choose(a, close)[0]
-    assert p.kind == pl.ACAPELLA
-    assert p.stretch == pytest.approx(0.05, abs=0.005)
+def test_close_pair_offers_every_style(a, b):
+    assert {p.kind for p in pl.choose(a, b, 3)} == {pl.HANDOVER, pl.BRIDGE, pl.ECHO}
 
 
-def test_key_is_shifted_when_it_helps(a):
-    b = synth.song("up", bpm=122, root=2, seed=2, vocals=((16, 56),))
-    p = next(p for p in pl.choose(a, b, 4) if p.kind == pl.ACAPELLA)
-    assert p.semitones == pytest.approx(2, abs=0.05)
+def test_b_lands_on_its_beat_drop(a, b):
+    assert all(p.b_land == 8 for p in pl.choose(a, b, 3) if p.kind != pl.ECHO)
 
 
-def test_detuned_recordings_are_corrected(a):
-    b = synth.song("sharp", bpm=122, root=0.4, seed=2, vocals=((16, 56),))
-    assert b.tuning - a.tuning == pytest.approx(0.4, abs=0.05)
-    plans = pl.candidates(a, b)
-    best = max((p for p in plans if p.kind == pl.ACAPELLA), key=lambda p: p.score)
-    assert best.semitones == pytest.approx(0.4, abs=0.05)
-    assert not any(p.kind == pl.BLEND for p in plans)
+@pytest.mark.parametrize("other", [dict(bpm=88), dict(bpm=120, meter=3)])
+def test_impossible_pairs_fall_back_to_echo(a, other):
+    c = synth.song("c", seed=3, bars=72, **other)
+    assert {p.kind for p in pl.candidates(a, c)} == {pl.ECHO}
 
 
-def test_distant_tempo_falls_back_to_echo(a):
-    b = synth.song("far", bpm=88, seed=3)
-    assert {p.kind for p in pl.candidates(a, b)} == {pl.ECHO}
+def test_a_full_peak_of_both_songs_is_always_heard(a, b):
+    found = pl.candidates(a, b)
+    assert found
+    for p in found:
+        assert any(p.a_in <= s and e <= p.a_exit for s, e, _ in a.peaks)
+        assert any(p.b_land <= s and e <= p.b_out for s, e, _ in b.peaks)
+        if p.kind != pl.ECHO:
+            assert not any(s < p.a_exit < e for s, e, _ in a.peaks)
 
 
-def test_echo_leaves_before_the_song_is_over(a):
-    p = pl.choose(a, synth.song("far", bpm=88, seed=3))[0]
-    assert a.peak[1] <= p.a_start < a.bars
+def test_detuned_or_clashing_songs_do_not_share_notes(a):
+    for root in (0.4, 6):
+        c = synth.song("c", bpm=122, bars=72, root=root, drop=8, seed=2)
+        plans = [p for p in pl.candidates(a, c) if p.kind != pl.ECHO]
+        assert plans and all(p.notes_clash for p in plans)
 
 
-def test_different_meter_falls_back_to_echo(a):
-    b = synth.song("waltz", bpm=120, meter=3, seed=3)
-    assert {p.kind for p in pl.candidates(a, b)} == {pl.ECHO}
-
-
-def test_peaks_are_never_touched(a, close):
-    for p in pl.candidates(a, close):
-        assert p.a_start >= a.peak[1]
-        assert p.b_start + p.b_bars <= close.peak[0]
+def test_echo_never_leaves_on_a_silent_beat(b):
+    stems, beats, down = synth.make(bpm=88, bars=72)
+    for i in range(0, 72, 2):       # silence the last beat of every other bar
+        lo, hi = (int(beats[i * 4 + k] * SR) for k in (3, 4))
+        for s in stems.values():
+            s[:, lo:hi] = 0
+    a = describe("gaps", sum(stems.values()), stems, beats, down, 4)
+    exits = {p.a_exit for p in pl.candidates(a, b)}
+    assert exits and all(i % 2 == 0 for i in exits)
 
 
 def test_song_that_opens_with_its_peak_still_mixes(a):
-    b = synth.song("hot start", bpm=120, chorus=((0, 10),), vocals=((0, 64),))
-    assert pl.choose(a, b)
+    assert pl.choose(a, synth.song("hot", bpm=120, bars=72, chorus=((0, 10),), vocals=((0, 72),)))
 
 
-def test_versions_are_different(a, close):
-    plans = pl.choose(a, close, 3)
-    assert len({(p.kind, p.a_start, p.b_start) for p in plans}) == 3
+def test_versions_are_different(a, b):
+    plans = pl.choose(a, b, 4)
+    assert len({(p.kind, p.a_exit, p.b_land) for p in plans}) == 4

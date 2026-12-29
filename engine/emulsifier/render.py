@@ -1,4 +1,4 @@
-"""Turns a Plan into audio. B's grid is never bent during an acapella blend."""
+"""Turns a Plan into audio."""
 
 from dataclasses import dataclass
 
@@ -7,11 +7,12 @@ from python_stretch.Signalsmith import Stretch
 from scipy.signal import butter, sosfilt
 
 from .analysis import STEMS, Song
-from .audio import SR
-from .planner import ACAPELLA, BLEND, ECHO, Plan
+from .audio import SR, loudness
+from .planner import ECHO, HANDOVER, Plan
 
 EDGE = int(0.012 * SR)      # crossfade that ends exactly on each join
 CEILING = 10 ** (-1 / 20)
+CARRY = 1.4                 # A's drums rise 3 dB while they carry the mix alone
 
 
 @dataclass
@@ -31,7 +32,7 @@ def _take(x, start, stop):
     return out
 
 
-def warp(x, src, dst, semitones=0.0):
+def warp(x, src, dst):
     """Fit x so that sample src[i] lands on dst[i]. Returns audio from dst[0]-EDGE to dst[-1]."""
     src, dst = np.asarray(src, float), np.asarray(dst, float)
     origin = int(round(dst[0])) - EDGE
@@ -48,7 +49,7 @@ def warp(x, src, dst, semitones=0.0):
         d0, d1 = int(round(dst[i])), int(round(dst[k]))
         speed = (src[k] - src[i]) / (dst[k] - dst[i])
         want = d1 - d0 + EDGE
-        if abs(speed - 1) < 1e-4 and abs(semitones) < 0.02:
+        if abs(speed - 1) < 1e-4:
             s0 = int(round(src[i]))
             piece = _take(x, s0 - EDGE, s0 - EDGE + want)
         else:
@@ -57,7 +58,6 @@ def warp(x, src, dst, semitones=0.0):
             tool = Stretch(1)
             tool.preset(2, SR)
             tool.setTimeFactor(speed)
-            tool.setTransposeSemitones(semitones, 8000 / SR)
             y = tool.process(_take(x, s0, int(round(src[k] + margin * speed))))
             piece = _take(y, margin - EDGE, margin - EDGE + want)
         ramp = np.linspace(0, 1, EDGE, dtype=np.float32)
@@ -69,14 +69,6 @@ def warp(x, src, dst, semitones=0.0):
         i = k
     out[:, -EDGE:] *= np.linspace(1, 0, EDGE, dtype=np.float32)
     return out
-
-
-def _curve(points, total, bars):
-    """Gain over the region from (bar, gain) points."""
-    pos, gain = zip(*points)
-    t = np.linspace(0, bars, total - EDGE, endpoint=False)
-    body = np.interp(t, pos, gain)
-    return np.concatenate([np.full(EDGE, body[0]), body]).astype(np.float32)
 
 
 def _echo(tail, period, feedback=0.6, repeats=8, cut=250):
@@ -102,112 +94,128 @@ def _add(out, x, at):
 
 def _grids(a: Song, b: Song, p: Plan):
     """Matching beats of A and B, and where they land in the output (samples from region start)."""
-    beats = p.b_bars * b.meter
     step = 1 if p.ratio >= 1 else 2
-    pos = np.arange(0, beats + 1, step)
-    src_b = b.beats[b.downbeats[p.b_start] + pos] * SR
-    src_a = a.beats[a.downbeats[p.a_start] + (pos * p.ratio).astype(int)] * SR
-    if p.kind == ACAPELLA:
-        return src_a, src_b, src_b - src_b[0]
-    # Glide from A's tempo to B's, so neither song jumps in speed.
-    slow_a, slow_b = (src_a[-1] - src_a[0]) / len(pos[1:]), (src_b[-1] - src_b[0]) / len(pos[1:])
-    share = (np.arange(len(pos) - 1) + 0.5) / (len(pos) - 1)
-    return src_a, src_b, np.concatenate([[0], np.cumsum(slow_a + (slow_b - slow_a) * share)])
+    pos = np.arange(0, (p.lead + p.tail) * b.meter + 1, step)
+    src_a = a.beats[a.downbeats[p.a_exit] + (pos * p.ratio).astype(int)] * SR
+    idx = b.downbeats[p.b_land] - p.lead * b.meter + pos
+    # B may land before it has `lead` bars behind it, so continue its beat backwards.
+    first = b.beats[1] - b.beats[0]
+    src_b = np.where(idx >= 0, b.beats[np.maximum(idx, 0)], b.beats[0] + idx * first) * SR
+    # Glide from A's tempo to B's before B lands. From there on B plays at its own speed.
+    n = p.lead * b.meter // step
+    slow_a = (src_a[n] - src_a[0]) / n
+    share = (np.arange(n) + 0.5) / n
+    own = np.diff(src_b)
+    lengths = np.concatenate([slow_a + (np.median(own[:n]) - slow_a) * share, own[n:]])
+    return src_a, src_b, np.concatenate([[0], np.cumsum(lengths)])
 
 
-def _automation(p: Plan, a: Song, b: Song):
-    """Per-stem gain points, in output bars, for A and B."""
-    n, half = p.b_bars, p.b_bars / 2
-    on, off = [(0, 1), (n, 1)], [(0, 0), (n, 0)]
-    if p.kind == ACAPELLA:
-        gain_a = dict(vocals=[(0, 1.1), (n - 0.5, 1.1), (n, 0)], drums=off, bass=off, other=off)
-        # B's own singer stays out until A has finished, apart from the pickup into the next bar.
-        gain_b = dict(drums=on, bass=on, other=[(0, 0.75), (half, 0.9), (n, 1)],
-                      vocals=[(0, 0), (n - 0.5, 0), (n - 0.25, 1), (n, 1)])
+def _automation(p: Plan):
+    """Per-stem gain points in output bars. A never loses its whole band at once."""
+    land, end = p.lead, p.lead + p.tail
+    on = [(0, 1), (end, 1)]
+    if p.kind == HANDOVER:
+        mid = land + p.tail / 2
+        gain_a = dict(vocals=[(0, 1), (land / 2, 0.85), (land, 0), (end, 0)],
+                      other=[(0, 1), (land / 2, 0), (end, 0)],
+                      bass=[(0, 1), (land, 0.8), (mid - 0.05, 0.8), (mid, 0), (end, 0)],
+                      drums=[(0, 1), (land / 2, CARRY), (land, CARRY), (mid, 1), (end, 0)])
+        rise = [(0, 0), (land / 2, 0), (land - 0.25, 0.8), (land, 1), (end, 1)] if p.intro else \
+               [(0, 0), (land - 0.5, 0), (land - 0.45, 1), (end, 1)]
+        gain_b = dict(other=rise, vocals=[(0, 0), (land - 0.5, 0), (land, 1), (end, 1)],
+                      bass=[(0, 0), (mid - 0.05, 0), (mid, 1), (end, 1)],
+                      drums=[(0, 0), (land - 0.02, 0), (land, 0.5), (mid, 1), (end, 1)])
+        if p.notes_clash:       # hand the bass line over the moment B's notes arrive
+            gain_a["bass"] = [(0, 1), (land - 0.05, 0.9), (land, 0), (end, 0)]
+            gain_b["bass"] = [(0, 0), (land - 0.05, 0), (land, 1), (end, 1)]
         return gain_a, gain_b
-    swap = 0.05
-    if p.kind == BLEND:
-        gain_a = dict(vocals=[(0, 1), (half - 0.5, 1), (half, 0), (n, 0)],
-                      bass=[(0, 1), (half - swap, 1), (half, 0), (n, 0)],
-                      drums=[(0, 1), (half, 0.8), (n, 0)],
-                      other=[(0, 1), (half, 0.7), (n, 0)])
-        gain_b = dict(vocals=[(0, 0), (half - swap, 0), (half, 1), (n, 1)],
-                      bass=[(0, 0), (half - swap, 0), (half, 1), (n, 1)],
-                      drums=[(0, 0), (half, 0.8), (n, 1)],
-                      other=[(0, 0), (half, 0.7), (n, 1)])
-        return gain_a, gain_b
-    quarter = n / 4
-    # Melodies never overlap: A's fades before B's starts, with drums and one bass line between.
-    gain_a = dict(vocals=[(0, 1), (quarter, 0), (n, 0)],
-                  other=[(0, 1), (half, 0), (n, 0)],
-                  bass=[(0, 1), (half - swap, 1), (half, 0), (n, 0)],
-                  drums=[(0, 1), (3 * quarter, 0.9), (n, 0)])
-    gain_b = dict(drums=[(0, 0), (quarter, 0.8), (half, 1), (n, 1)],
-                  bass=[(0, 0), (half - swap, 0), (half, 1), (n, 1)],
-                  other=[(0, 0), (half - swap, 0), (half, 1), (n, 1)],
-                  vocals=[(0, 0), (half - swap, 0), (half, 1), (n, 1)])
+    # Drum bridge: A's drums carry everything until B lands, then leave gradually.
+    quarter = land / 4
+    bass_out = [(0, 1), (land / 2, 0), (end, 0)] if p.notes_clash and p.intro else \
+               [(0, 1), (land - 0.55, 0.7), (land - 0.5, 0), (end, 0)]
+    gain_a = dict(vocals=[(0, 1), (quarter, 0), (end, 0)], other=[(0, 1), (land / 2, 0), (end, 0)],
+                  bass=bass_out, drums=[(0, 1), (land / 2, CARRY), (land, CARRY), (end, 0)])
+    melody = [(0, 0), (land / 2, 0.7), (land, 1), (end, 1)] if p.intro else \
+             [(0, 0), (land - 0.5, 0), (land - 0.45, 1), (end, 1)]    # just the pickup notes
+    gain_b = dict(other=melody, vocals=melody, bass=[(0, 0), (land - 0.5, 0), (land - 0.45, 1), (end, 1)],
+                  drums=[(0, 0), (quarter, 0.8), (land, 1), (end, 1)])
     return gain_a, gain_b
 
 
+def _decibels(x):
+    return 10 * np.log10(float((x ** 2).mean()) + 1e-10)
+
+
+def _lift(a: Song, b: Song, p: Plan, gain_a, gain_b) -> float:
+    """Extra gain for B so the energy does not drop when it takes over. At most 6 dB."""
+    before = a.mix[:, int(a.bar_time(max(0, p.a_exit - 8)) * SR):int(a.bar_time(p.a_exit) * SR)]
+    after = b.mix[:, int(b.bar_time(p.b_land) * SR):int(b.bar_time(min(b.bars, p.b_land + 8)) * SR)]
+    gap = _decibels(before) + 20 * np.log10(gain_a) - _decibels(after) - 20 * np.log10(gain_b)
+    return 10 ** (np.clip(gap - 1, 0, 6) / 20)
+
+
 def render(a: Song, b: Song, p: Plan) -> Mix:
-    # Bring the louder song down to the quieter one. Never boosts, so never distorts.
-    target = min(a.lufs, b.lufs)
-    gain_a, gain_b = 10 ** ((target - a.lufs) / 20), 10 ** ((target - b.lufs) / 20)
-    cut_a = int(round(a.bar_time(p.a_start) * SR))
-    cut_b = int(round(b.bar_time(p.b_start + p.b_bars) * SR))
+    begin = 0 if p.a_in == 0 else int(round(a.bar_time(p.a_in) * SR))
+    leave = int(round(a.bar_time(p.a_exit) * SR))
+    natural_end = p.b_out == b.bars
+    finish = b.mix.shape[1] if natural_end else int(round(b.bar_time(p.b_out) * SR))
+    land = int(round(b.bar_time(p.b_land) * SR))
     fade = np.linspace(1, 0, EDGE, dtype=np.float32)
 
+    # Match the loudness of the two excerpts by turning the louder one down.
+    lufs_a, lufs_b = loudness(a.mix[:, begin:leave]), loudness(b.mix[:, land:finish])
+    target = min(lufs_a, lufs_b)
+    gain_a, gain_b = 10 ** ((target - lufs_a) / 20), 10 ** ((target - lufs_b) / 20)
+    lift = _lift(a, b, p, gain_a, gain_b)
+
+    head = a.mix[:, begin:leave] * gain_a
+    head[:, -EDGE:] *= fade
+    if begin:
+        head[:, :EDGE] *= fade[::-1]
+    size_a = head.shape[1]
+
     if p.kind == ECHO:
-        beat = int(np.median(np.diff(a.beats[-33:] if p.a_start == a.bars else
-                                     a.beats[a.downbeats[p.a_start - 1]:a.downbeats[p.a_start] + 1])) * SR)
-        ends = p.a_start == a.bars          # A plays to its natural end
-        stop = a.mix.shape[1] if ends else cut_a
-        head = a.mix[:, :stop] * gain_a
-        gap = beat if ends else beat * a.meter
-        join = stop + gap
-        pre = cut_b if p.b_start == 0 else EDGE     # keep whatever B plays before its first bar
-        pre = min(pre, cut_b)
-        out = np.zeros((2, join + b.mix.shape[1] - cut_b), np.float32)
-        head[:, -EDGE:] *= fade
-        _add(out, head, 0)
-        if not ends:
-            _add(out, _echo(a.mix[:, stop - beat:stop] * gain_a, beat), stop)
-        tail = b.mix[:, cut_b - pre:] * gain_b
-        n = min(EDGE, tail.shape[1])
-        tail[:, :n] *= fade[::-1][:n]
-        _add(out, tail, join - pre)
-        layers, end = {}, join
+        d = a.downbeats[p.a_exit]
+        beat = int(np.median(np.diff(a.beats[max(0, d - a.meter):d + 1])) * SR)
+        resume, join = land, size_a + beat * a.meter
+        pre = min(land, EDGE)
+        layers, start = {}, size_a
     else:
         src_a, src_b, dst = _grids(a, b, p)
         dst = np.round(dst)
         size = int(dst[-1])
-        auto_a, auto_b = _automation(p, a, b)
-        out = np.zeros((2, cut_a + size + b.mix.shape[1] - cut_b), np.float32)
-        layers = {"a": np.zeros((2, size + EDGE), np.float32), "b": np.zeros((2, size + EDGE), np.float32)}
-        for key, song, src, auto, gain in (("a", a, src_a, auto_a, gain_a), ("b", b, src_b, auto_b, gain_b)):
+        resume, join, start = int(round(b.bar_time(p.b_land + p.tail) * SR)), size_a + size, size_a
+        pre = EDGE
+        auto_a, auto_b = _automation(p)
+        layers = {k: np.zeros((2, size + EDGE), np.float32) for k in "ab"}
+        for key, song, src, auto, gain in (("a", a, src_a, auto_a, gain_a),
+                                           ("b", b, src_b, auto_b, gain_b * lift)):
+            bars = np.interp(np.arange(size), dst, np.arange(len(dst)) * (p.lead + p.tail) / (len(dst) - 1))
             for stem in STEMS:
-                if max(g for _, g in auto[stem]) == 0:
-                    continue
-                y = warp(song.stems[stem], src, dst, p.semitones if key == "a" else 0)
-                layers[key] += y * _curve(auto[stem], y.shape[1], p.b_bars) * gain
-        head = a.mix[:, :cut_a] * gain_a
-        head[:, -EDGE:] *= fade
-        tail = b.mix[:, cut_b - EDGE:] * gain_b
-        tail[:, :EDGE] *= fade[::-1]
-        _add(out, head, 0)
-        _add(out, layers["a"], cut_a - EDGE)
-        _add(out, layers["b"], cut_a - EDGE)
-        _add(out, tail, cut_a + size - EDGE)
-        if p.kind == ACAPELLA:
-            # Let A's band ring out under the new beat instead of vanishing, and A's voice trail off.
-            beat = int(np.median(np.diff(src_b)) / (1 if p.ratio >= 1 else 2))
-            band = (a.mix - a.stems["vocals"])[:, max(0, cut_a - beat):cut_a] * gain_a
-            _add(out, _echo(band, beat, 0.45, 4, 400), cut_a)
-            at = size + EDGE - 2 * beat         # just before the vocal fade
-            _add(out, _echo(layers["a"][:, at - beat:at], beat, 0.4, 4, 300), cut_a - EDGE + at)
-        end = cut_a + size
+                y = warp(song.stems[stem], src, dst)
+                curve = np.interp(bars, *zip(*auto[stem]))
+                layers[key] += y * np.concatenate([np.full(EDGE, curve[0]), curve]).astype(np.float32) * gain
+
+    # B's lift lasts 8 bars after the transition, then eases away over 16 more.
+    tail = b.mix[:, resume - pre:finish] * gain_b
+    bar = np.diff(b.beats).mean() * b.meter * SR
+    ride = np.interp(np.arange(tail.shape[1]), [8 * bar, 24 * bar], [lift, 1])
+    tail *= ride.astype(np.float32)
+    n = min(EDGE, tail.shape[1])
+    tail[:, :n] *= fade[::-1][:n]
+    if not natural_end:
+        n = min(int(4 * bar), tail.shape[1] // 2)
+        tail[:, -n:] *= (np.cos(np.linspace(0, np.pi, n)) / 2 + 0.5).astype(np.float32)
+
+    out = np.zeros((2, join + finish - resume), np.float32)
+    _add(out, head, 0)
+    _add(out, tail, join - pre)
+    if p.kind == ECHO:
+        _add(out, _echo(a.mix[:, leave - beat:leave] * gain_a, beat), size_a)
+    else:
+        _add(out, layers["a"], size_a - EDGE)
+        _add(out, layers["b"], size_a - EDGE)
     peak = float(np.abs(out).max())
     if peak > CEILING:
         out *= CEILING / peak
-    start = cut_a if p.kind != ECHO else join - gap
-    return Mix(out, start / SR, end / SR, layers)
+    return Mix(out, start / SR, join / SR, layers)

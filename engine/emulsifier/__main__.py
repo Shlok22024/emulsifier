@@ -1,12 +1,13 @@
 """python -m emulsifier SONG_A SONG_B [--versions N]"""
 
 import argparse
+import re
 import sys
 import time
 from pathlib import Path
 
 from .analysis import ROOT, Song, analyse
-from .audio import save
+from .audio import SR, save
 from .planner import ECHO, choose
 from .render import render
 
@@ -15,18 +16,31 @@ def clock(seconds: float) -> str:
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
 
 
-def report(a: Song, b: Song, p, mix) -> str:
-    def about(s, label):
-        lo, hi = (clock(s.bar_time(i)) for i in s.peak)
-        return f"{label}: {s.name}\n   {s.bpm:.1f} BPM, roughly {s.key}, main peak guessed at {lo}-{hi}"
+def short_title(name: str) -> str:
+    """'05 Beat It' -> 'Beat It', 'Don Miguelo - Y que Fue_ (Some Edit)' -> 'Y Que Fue'."""
+    title = re.sub(r"[(\[{].*", "", name)                       # (Remastered), [Official Video]
+    title = re.sub(r"^\s*(0\d|\d{1,3}\s*[-.])\s+(?=\S)", "", title)   # track number
+    title = title.split(" - ")[-1] if title.split(" - ")[-1].strip() else title
+    title = re.sub(r'[_<>:"/\\|?*]+', " ", title)
+    title = " ".join(w[:1].upper() + w[1:] for w in title.split()).strip(" .-")
+    return title[:40].strip() or name[:40].strip()
 
-    lines = [about(a, "A"), about(b, "B"), "", f"Transition: {p.kind}",
-             f"In the mix: {clock(mix.start)}-{clock(mix.end)} of {clock(mix.audio.shape[1] / 44100)}",
-             f"A leaves at: {clock(a.bar_time(p.a_start))} of {clock(a.duration)}",
-             f"B enters at: {clock(b.bar_time(p.b_start))} of {clock(b.duration)}"]
+
+def next_version(folder: Path, base: str) -> int:
+    """Never overwrite a mix that may still be under review."""
+    used = [int(m[1]) for f in folder.glob("*.flac") if (m := re.fullmatch(re.escape(base) + r" - V(\d+)", f.stem))]
+    return max(used, default=0) + 1
+
+
+def report(a: Song, b: Song, p, mix) -> str:
+    start = 0.0 if p.a_in == 0 else a.bar_time(p.a_in)
+    lines = [f"{short_title(a.name)}: {a.bpm:.1f} BPM, plays {clock(start)}-{clock(a.bar_time(p.a_exit))}",
+             f"{short_title(b.name)}: {b.bpm:.1f} BPM, lands at {clock(b.bar_time(p.b_land))}, "
+             f"plays until {clock(b.bar_time(p.b_out))}", "",
+             f"Transition: {p.kind}, at {clock(mix.start)}-{clock(mix.end)}",
+             f"Mix length: {clock(mix.audio.shape[1] / SR)}"]
     if p.kind != ECHO:
-        lines += [f"Length: {p.b_bars} bars", f"A's speed change: {p.stretch * 100:+.1f}%",
-                  f"A's pitch change: {p.semitones:+.2f} semitones", f"Key match: {p.key_match:.2f} (1 is perfect)"]
+        lines += [f"Tempo change: {p.stretch * 100:+.1f}%", f"Notes would clash: {'yes' if p.notes_clash else 'no'}"]
     return "\n".join(lines + [f"Score: {p.score:.2f}", ""])
 
 
@@ -46,9 +60,11 @@ def main() -> int:
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
-    for n, plan in enumerate(choose(a, b, args.versions), 1):
+    base = f"{short_title(a.name)} x {short_title(b.name)}"
+    first = next_version(args.out, base)
+    for n, plan in enumerate(choose(a, b, args.versions), first):
         mix = render(a, b, plan)
-        target = args.out / f"{a.name[:60]} x {b.name[:60]} v{n} ({plan.kind}).flac"
+        target = args.out / f"{base} - V{n}.flac"
         save(target, mix.audio)
         text = report(a, b, plan, mix)
         target.with_suffix(".txt").write_text(text, encoding="utf-8")

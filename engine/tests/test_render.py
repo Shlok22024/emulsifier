@@ -3,14 +3,15 @@ import pytest
 
 import synth
 from emulsifier import planner as pl
+from emulsifier.__main__ import next_version, short_title
 from emulsifier.audio import SR
-from emulsifier.render import CEILING, _grids, render, warp
+from emulsifier.render import CEILING, _automation, _grids, render, warp
 
 
 @pytest.fixture(scope="module")
 def pair():
-    return (synth.song("a", bpm=120, drift=0.004, vocals=((8, 60),)),
-            synth.song("b", bpm=126, drift=0.004, seed=1, vocals=((16, 56),)))
+    return (synth.song("a", bpm=120, bars=72, drift=0.004, vocals=((8, 64),)),
+            synth.song("b", bpm=126, bars=72, drift=0.004, seed=1, drop=8, vocals=((16, 56),)))
 
 
 def plan(a, b, kind):
@@ -28,59 +29,71 @@ def hits(x, expected):
     return np.array(out)
 
 
-@pytest.mark.parametrize("semitones", [0, 2])
-def test_warp_follows_a_drifting_grid(semitones):
+def test_warp_follows_a_drifting_grid():
     stems, beats, _ = synth.make(bpm=120, drift=0.02, bars=12)
-    src = beats * SR
-    dst = np.arange(len(beats)) * 0.52 * SR
-    y = warp(stems["drums"], src, dst, semitones)
-    base = hits(stems["drums"], src[1:-1])
-    moved = hits(y, dst[1:-1] + y.shape[1] - dst[-1])
-    assert np.abs(moved - base).max() < 10
-    assert np.abs(np.median(moved - base)) < 4
+    src, dst = beats * SR, np.arange(len(beats)) * 0.52 * SR
+    y = warp(stems["drums"], src, dst)
+    moved = hits(y, dst[1:-1] + y.shape[1] - dst[-1]) - hits(stems["drums"], src[1:-1])
+    assert np.abs(moved).max() < 10 and np.abs(np.median(moved)) < 4
 
 
-@pytest.mark.parametrize("kind", [pl.ACAPELLA, pl.BLEND, pl.BRIDGE, pl.ECHO])
+@pytest.mark.parametrize("kind", [pl.HANDOVER, pl.BRIDGE, pl.ECHO])
 def test_mix(pair, kind):
     a, b = pair
     p = plan(a, b, kind)
     mix = render(a, b, p)
     x, s, e = mix.audio, int(mix.start * SR), int(mix.end * SR)
     assert np.isfinite(x).all() and np.abs(x).max() <= CEILING + 1e-6
-
-    # Outside the transition each song is untouched apart from volume.
-    head = a.mix[:, :s - 2000]
-    k = np.vdot(x[:, :s - 2000], head) / np.vdot(head, head)
-    assert np.abs(x[:, :s - 2000] - k * head).max() < 1e-3
-    cut = int(round(b.bar_time(p.b_start + p.b_bars) * SR))
-    late = 3 * SR * 3                       # echoes have died away
-    m = x.shape[1] - e - late
-    tail = b.mix[:, cut + late:cut + late + m]
-    y = x[:, e + late:e + late + tail.shape[1]]
-    k = np.vdot(y, tail) / np.vdot(tail, tail)
-    assert np.abs(y - k * tail).max() < 3e-3
+    assert x.shape[1] / SR <= pl.MAX_TOTAL
+    # The ending fades to silence.
+    if p.b_out < b.bars:
+        assert np.abs(x[:, -200:]).max() < 1e-3
 
     if kind == pl.ECHO:
         return
     # Every beat keeps landing on time, straight through both joins.
     _, _, dst = _grids(a, b, p)
-    after = b.beats[b.downbeats[p.b_start + p.b_bars]:][1:9]
-    before = a.beats[:a.downbeats[p.a_start]][-8:]
-    grid = np.concatenate([before * SR, s + dst, e + (after - b.bar_time(p.b_start + p.b_bars)) * SR])
-    off = hits(x, grid)
+    resume = b.downbeats[p.b_land + p.tail]
+    before = (a.beats[:a.downbeats[p.a_exit]][-8:] - a.bar_time(p.a_exit)) * SR + s
+    after = (b.beats[resume + 1:resume + 9] - b.beats[resume]) * SR + e
+    off = hits(x, np.concatenate([before, s + dst, after]))
     # A few hits may read wrong because the detector can grab a chord change instead of a drum.
-    assert np.mean(np.abs(off) < 8) > 0.95 and np.median(np.abs(off)) < 6
-    # No hole in the sound.
-    level = np.sqrt((x[:, s - 2 * SR:e + 2 * SR] ** 2).mean(0))
-    blocks = level[:len(level) // SR * SR].reshape(-1, SR).mean(1)
-    assert blocks.min() > 0.25 * np.median(blocks)
+    assert np.mean(np.abs(off) < 8) > 0.93 and np.median(np.abs(off)) < 6
+    # No dip: any second in the transition is close to the level around it.
+    part = x[:, s - 8 * SR:e + 8 * SR]
+    level = 10 * np.log10((part[:, :part.shape[1] // SR * SR].reshape(2, -1, SR) ** 2).mean((0, 2)))
+    assert level.min() > np.median(level) - 6
 
 
-def test_both_beats_line_up_during_a_blend(pair):
+def test_both_beats_line_up(pair):
     a, b = pair
-    p = plan(a, b, pl.BLEND)
+    p = plan(a, b, pl.HANDOVER)
     src_a, src_b, dst = _grids(a, b, p)
-    grid = dst[1:-1] + 529
-    gap = (hits(warp(a.stems["drums"], src_a, dst), grid)
-           - hits(warp(b.stems["drums"], src_b, dst), grid))
+    grid = dst[p.lead * 4 + 1:-1] + 529
+    gap = hits(warp(a.stems["drums"], src_a, dst), grid) - hits(warp(b.stems["drums"], src_b, dst), grid)
     assert np.abs(gap).max() < 8
+
+
+@pytest.mark.parametrize("kind", [pl.HANDOVER, pl.BRIDGE])
+@pytest.mark.parametrize("clash", [False, True])
+@pytest.mark.parametrize("intro", [False, True])
+def test_drums_and_bass_never_all_stop(kind, clash, intro):
+    p = pl.Plan(kind, 0, 40, 8, 4, 8, 40, notes_clash=clash, intro=intro)
+    gain_a, gain_b = _automation(p)
+    t = np.linspace(0, 12, 500)
+    at = lambda g, s: np.interp(t, *zip(*g[s]))
+    # B's drums only count once B has landed: before that they may be a sparse intro.
+    drums = at(gain_a, "drums") + np.where(t >= 8, at(gain_b, "drums"), 0)
+    assert drums.min() >= 0.95
+    if clash:
+        assert (np.minimum(at(gain_a, "bass"), at(gain_b, "bass")) < 0.5).all()
+
+
+def test_names(tmp_path):
+    assert short_title("05 Beat It") == "Beat It"
+    assert short_title("Don Miguelo - Y que Fue_ (AJAY Adams Family Halloween Edit Intro)") == "Y Que Fue"
+    assert short_title("99 Problems") == "99 Problems"
+    assert short_title("01 - Artist - Song [Remastered]") == "Song"
+    assert next_version(tmp_path, "A x B") == 1
+    (tmp_path / "A x B - V2.flac").touch()
+    assert next_version(tmp_path, "A x B") == 3
