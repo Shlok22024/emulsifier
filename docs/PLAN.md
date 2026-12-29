@@ -23,7 +23,7 @@ Each version uses a different one where possible, best first.
 | Type | What you hear | Verdict |
 |---|---|---|
 | **Drum bridge** | A thins to its drums, which carry on until B's beat or riff lands, then fade under it | Approved in both directions, round 2 |
-| **Gradual handover** | A's vocals carry on over its own drums and bass while the tempo moves to B's, and stop at the end of a line. B's riff lands on A's drums, then B's drums take over | 9/10 in round 2. Vocal ending reworked, awaiting round 3 |
+| **Gradual handover** | A's vocals carry on over its own drums and bass while the tempo moves to B's, and stop at the end of a line. B's riff lands on A's drums, then B's drums take over | Approved in both directions, round 3 |
 | **Echo out** | A's last beat echoes away, B starts on its beat | Effect approved. B now keeps the notes that lead into its riff, awaiting round 3 |
 
 Vocals alone over the other song's beat (round 1) was dropped: it sounded abrupt or dull.
@@ -38,7 +38,7 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - **Notes:** if keys or tuning clash, the two songs' bass lines swap instead of overlapping.
 - **Volume:** the louder excerpt is turned down. B is then lifted by up to 6 dB as it lands if it would sound weaker than A, easing off over 24 bars.
 - **Vocals:** A's singer never stops mid-line. A pause of a bar or more at the landing is used as the stop. Otherwise the line finishes over B's beat, unless B's singer comes in.
-- **Echo:** A must leave on a loud beat, so there is something to echo.
+- **Echo:** A must leave on a loud beat, so there is something to echo. If B's riff starts just before the bar, those notes come in without drums.
 - **Output:** 44.1 kHz stereo, 24-bit FLAC, no clipping.
 
 ## Engine steps

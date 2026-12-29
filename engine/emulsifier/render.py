@@ -150,7 +150,7 @@ def vocal_stop(a: Song, b: Song, p: Plan) -> float:
 
 
 def pickup_time(b: Song, bar: int) -> float:
-    """Start of the beat where a riff that leads into this bar begins, at most one bar early."""
+    """When the first note of a riff that leads into this bar begins, at most one bar early."""
     d = b.downbeats[bar]
     if d < b.meter:
         return b.bar_time(bar)
@@ -168,9 +168,9 @@ def pickup_time(b: Song, bar: int) -> float:
             first = i
     if first <= 4:      # already playing a full bar earlier, so this is not a pickup
         return here
-    began = here - (len(lead_in) - first) * 0.02
-    before = b.beats[:d + 1][b.beats[:d + 1] <= began + 0.03]
-    return float(before[-1])
+    if first == len(lead_in):
+        return here
+    return here - (len(lead_in) - first) * 0.02 - 0.03      # keep the attack of the first note
 
 
 def _automation(p: Plan, stop: float = None):
@@ -243,7 +243,7 @@ def render(a: Song, b: Song, p: Plan) -> Mix:
         d = a.downbeats[p.a_exit]
         beat = int(np.median(np.diff(a.beats[max(0, d - a.meter):d + 1])) * SR)
         resume, join = land, size_a + beat * a.meter
-        pre = min(land, land - int(pickup_time(b, p.b_land) * SR) + EDGE)
+        pre = min(land, EDGE)
         layers, start = {}, size_a
     else:
         src_a, src_b, dst = _grids(a, b, p)
@@ -277,6 +277,13 @@ def render(a: Song, b: Song, p: Plan) -> Mix:
     _add(out, tail, join - pre)
     if p.kind == ECHO:
         _add(out, _echo(a.mix[:, leave - beat:leave] * gain_a, beat), size_a)
+        # The riff's first notes come in alone. A drum hit there would sound like a hard cut.
+        lead_in = land - int(pickup_time(b, p.b_land) * SR)
+        if lead_in > EDGE:
+            notes = _take(b.stems["bass"] + b.stems["other"], land - lead_in - EDGE, land) * gain_b * lift
+            notes[:, :EDGE] *= fade[::-1]
+            notes[:, -EDGE:] *= fade
+            _add(out, notes, join - lead_in - EDGE)
     else:
         _add(out, layers["a"], size_a - EDGE)
         _add(out, layers["b"], size_a - EDGE)

@@ -102,12 +102,26 @@ def test_singer_makes_way_for_the_next_singer():
     assert vocal_stop(a, b, pl.Plan(pl.HANDOVER, 0, 40, 8, 8, 8, 48)) <= 9
 
 
-@pytest.mark.parametrize("early, beats_before", [(0.0, 0), (0.6, 1), (1.4, 2)])
-def test_riff_pickup_is_kept(early, beats_before):
+@pytest.mark.parametrize("early", [0.0, 0.6, 1.4])      # in beats
+def test_riff_leads_in_without_drums(pair, early):
     stems, beats, down = synth.make(bpm=120, bars=72, drop=8)
     stems["other"][:, :int((beats[32] - early * 0.5) * SR)] = 0
     b = describe("riff", sum(stems.values()), stems, beats, down, 4)
-    assert pickup_time(b, 8) == pytest.approx(b.beats[32 - beats_before], abs=0.001)
+    assert pickup_time(b, 8) == pytest.approx(b.beats[32] - early * 0.5, abs=0.06)
+
+    # Loud drum hits just before the landing must not reach the mix, but the notes must.
+    a, p = pair[0], plan(*pair, pl.ECHO)
+    p = pl.Plan(pl.ECHO, p.a_in, p.a_exit, 0, 0, 8, 48)
+    before = render(a, b, p)
+    lo, hi = int((beats[32] - 1) * SR), int((beats[32] - 0.05) * SR)
+    stems["drums"][:, lo:hi] += 0.3 * np.random.default_rng(0).standard_normal((2, hi - lo)).astype(np.float32)
+    noisy = describe("noisy", sum(stems.values()), stems, beats, down, 4)
+    after = render(a, noisy, p)
+    s, e = int((after.end - 1) * SR), int((after.end - 0.05) * SR)
+    assert np.abs(after.audio[:, s:e] - before.audio[:, s:e]).max() < 0.02
+    if early:
+        lead = before.audio[:, int((before.end - 0.2) * SR):int((before.end - 0.05) * SR)]
+        assert np.abs(lead).max() > 0.02
 
 
 @pytest.mark.parametrize("kind", [pl.HANDOVER, pl.BRIDGE])
