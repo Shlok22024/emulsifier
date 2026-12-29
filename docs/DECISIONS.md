@@ -19,3 +19,4 @@ Recorded once. Not reopened without new information.
 - **D-015 · A's singer stops at the end of a line, never on a timed fade.** · Shlok's round 2 feedback, approved in round 3 · Final
 - **D-016 · Choosing whether song A needs its intro is left until the engine is finished.** Until then A may start partway in. · Proposed 2026-12-28 · Provisional
 - **D-017 · Output has one folder per combination.** Current mixes, `Notes.txt` with scores and feedback, `Older/` for replaced versions, and one `Overview.txt`. The engine adds to the notes and never rewrites them. · Shlok's choice 2026-12-28 · Final
+- **D-018 · The app never shows album images.** A particle orb takes their place. Covers may be read for colour only. · Shlok's requirement 2026-12-28 · Final

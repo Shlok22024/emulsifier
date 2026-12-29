@@ -76,6 +76,7 @@ output/
 ```
 
 ### Ideas for the app
+- Look and feel: see [UI.md](UI.md).
 - Listen first, save after. An unsaved mix is temporary. Saved mixes go to the phone's Music folder.
 - Save as "Best quality" or "Smaller file". Measured on three real mixes of about 3 minutes:
   24-bit FLAC 31-34 MB, 16-bit FLAC 16-18 MB, highest-rate MP3 about 7 MB.
