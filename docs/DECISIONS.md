@@ -16,3 +16,5 @@ Recorded once. Not reopened without new information.
 - **D-012 · Mixes are about 3 minutes, 3:30 at most.** Each song plays one full peak, not the whole song, and A may start partway in. · Shlok's requirement 2026-12-28 · Final
 - **D-013 · B may be lifted by up to 6 dB as it lands.** Older masters sound weak after modern ones. Still no limiter: the whole mix is turned down if it would clip. · Awaiting round 2
 - **D-014 · Mix files are named "Song A x Song B - V1".** New renders take the next free number and never overwrite. · Shlok's requirement · Final
+- **D-015 · A's singer stops at the end of a line, never on a timed fade.** · Shlok's round 2 feedback 2026-12-28 · Awaiting round 3
+- **D-016 · Choosing whether song A needs its intro is left until the engine is finished.** Until then A may start partway in. · Proposed 2026-12-28 · Provisional

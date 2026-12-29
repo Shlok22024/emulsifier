@@ -20,11 +20,11 @@ Pick two songs, get one new audio file in which song A moves into song B the way
 
 Each version uses a different one where possible, best first.
 
-| Type | What you hear | Round 1 verdict |
+| Type | What you hear | Verdict |
 |---|---|---|
-| **Drum bridge** | A thins to its drums, which carry on until B's beat or riff lands, then fade under it | Best. Had a dip before B landed, now fixed |
-| **Gradual handover** | A's vocals fade slowly over its own drums and bass while the tempo moves to B's. B's riff lands on A's drums, then B's drums take over | New, from Shlok's description |
-| **Echo out** | A's last beat echoes away, B starts on its beat | Approved, do not change the effect |
+| **Drum bridge** | A thins to its drums, which carry on until B's beat or riff lands, then fade under it | Approved in both directions, round 2 |
+| **Gradual handover** | A's vocals carry on over its own drums and bass while the tempo moves to B's, and stop at the end of a line. B's riff lands on A's drums, then B's drums take over | 9/10 in round 2. Vocal ending reworked, awaiting round 3 |
+| **Echo out** | A's last beat echoes away, B starts on its beat | Effect approved. B now keeps the notes that lead into its riff, awaiting round 3 |
 
 Vocals alone over the other song's beat (round 1) was dropped: it sounded abrupt or dull.
 
@@ -37,6 +37,7 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - **Landing:** the bar where B's drums, bass and melody arrive together. B's intro is heard before that only if it is busy enough (5 notes per bar).
 - **Notes:** if keys or tuning clash, the two songs' bass lines swap instead of overlapping.
 - **Volume:** the louder excerpt is turned down. B is then lifted by up to 6 dB as it lands if it would sound weaker than A, easing off over 24 bars.
+- **Vocals:** A's singer never stops mid-line. A pause of a bar or more at the landing is used as the stop. Otherwise the line finishes over B's beat, unless B's singer comes in.
 - **Echo:** A must leave on a loud beat, so there is something to echo.
 - **Output:** 44.1 kHz stereo, 24-bit FLAC, no clipping.
 
@@ -57,6 +58,12 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - [x] Automated tests pass: beat alignment, full peaks, no dips, no clipping, fallback for impossible pairs.
 - [ ] About 10 real pairs rendered, including deliberately bad ones.
 - [ ] Shlok listens on IEMs. **Gate: phase 2 starts only when he is happy with the mixes.**
+
+### Before release: where should song A start?
+Deferred until the engine is finished, proposed 2026-12-28. Some songs need their opening (Beat It), others work from any strong section (Y Que Fue).
+- Automatic guess from: how much of the song sits at full energy (Y Que Fue about 70%, Beat It about 40%), how much it builds, and how distinct the intro is.
+- A "start from the beginning" switch in the app, because fame and nostalgia cannot be measured from audio.
+- Needs 15-20 songs labelled by Shlok as "needs its intro" or "can start anywhere".
 
 ### 2. Phone speed test
 - [ ] Beat and vocal-splitting models run on the S25 Ultra, with time and memory measured.
