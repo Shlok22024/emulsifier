@@ -143,4 +143,14 @@ def test_names():
     assert short_title("05 Beat It") == "Beat It"
     assert short_title("Don Miguelo - Y que Fue_ (AJAY Adams Family Halloween Edit Intro)") == "Y Que Fue"
     assert short_title("99 Problems") == "99 Problems"
+    assert short_title("1-03 Niggas in Paris") == "Niggas In Paris"
     assert short_title("01 - Artist - Song [Remastered]") == "Song"
+
+
+def test_echo_leaves_out_a_line_that_just_started():
+    from emulsifier.render import last_line_end
+    s = synth.song(bpm=120, bars=40, vocals=((0, 40),))
+    t = s.bar_time(20)
+    s.stems["vocals"][:, int((t - 1.2) * SR):int((t - 0.5) * SR)] = 0      # pause, then a new line
+    assert last_line_end(s, 20) == pytest.approx(t - 1.2, abs=0.05)
+    assert last_line_end(s, 10) is None                                   # no pause: leave it alone

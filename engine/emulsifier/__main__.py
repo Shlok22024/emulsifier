@@ -6,6 +6,8 @@ import sys
 import time
 from pathlib import Path
 
+import soundfile as sf
+
 from .analysis import ROOT, Song, analyse
 from .audio import SR
 from .library import add_mix
@@ -20,11 +22,20 @@ def clock(seconds: float) -> str:
 def short_title(name: str) -> str:
     """'05 Beat It' -> 'Beat It', 'Don Miguelo - Y que Fue_ (Some Edit)' -> 'Y Que Fue'."""
     title = re.sub(r"[(\[{].*", "", name)                       # (Remastered), [Official Video]
-    title = re.sub(r"^\s*(0\d|\d{1,3}\s*[-.])\s+(?=\S)", "", title)   # track number
+    title = re.sub(r"^\s*(\d{1,2}-\d\d|0\d|\d{1,3}\s*[-.])\s+(?=\S)", "", title)   # track number
     title = title.split(" - ")[-1] if title.split(" - ")[-1].strip() else title
     title = re.sub(r'[_<>:"/\\|?*]+', " ", title)
     title = " ".join(w[:1].upper() + w[1:] for w in title.split()).strip(" .-")
     return title[:40].strip() or name[:40].strip()
+
+
+def song_name(path: Path) -> str:
+    """The title stored in the file, which has no track number. Otherwise the file name."""
+    try:
+        with sf.SoundFile(path) as f:
+            return f.title.strip() or path.stem
+    except (sf.LibsndfileError, UnicodeDecodeError):
+        return path.stem
 
 
 def report(a: Song, b: Song, p, mix) -> str:
@@ -52,6 +63,7 @@ def main() -> int:
             if not path.is_file():
                 raise ValueError(f"File not found: {path}")
         a, b = analyse(args.song_a), analyse(args.song_b)
+        a.name, b.name = song_name(args.song_a), song_name(args.song_b)
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

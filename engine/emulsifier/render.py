@@ -173,6 +173,24 @@ def pickup_time(b: Song, bar: int) -> float:
     return here - (len(lead_in) - first) * 0.02 - 0.03      # keep the attack of the first note
 
 
+def last_line_end(a: Song, bar: int):
+    """For an echo: when A's singer finished their last line, if a new one has just begun.
+
+    Returns None when the singer is not mid-line at this bar, or has not paused in the bar before it.
+    """
+    t = a.bar_time(bar)
+    start = float(a.beats[max(0, a.downbeats[bar] - a.meter)])
+    level = _frames(a.stems["vocals"], start, t + 0.2)
+    loud = np.percentile(_frames(a.stems["vocals"], a.bar_time(max(0, bar - 8)), t), 90)
+    quiet = level < loud - 16
+    here = int(round((t - start) / 0.02))
+    if quiet[here - 5:here + 10].mean() > 0.5:
+        return None
+    edges = np.flatnonzero(np.diff(np.concatenate([[False], quiet[:here], [False]]).astype(int)))
+    pauses = [s for s, e in zip(edges[::2], edges[1::2]) if e - s >= 9]
+    return start + pauses[-1] * 0.02 if pauses else None
+
+
 def _automation(p: Plan, stop: float = None):
     """Per-stem gain points in output bars. A never loses its whole band at once."""
     land, end = p.lead, p.lead + p.tail
@@ -234,6 +252,14 @@ def render(a: Song, b: Song, p: Plan) -> Mix:
     lift = _lift(a, b, p, gain_a, gain_b)
 
     head = a.mix[:, begin:leave] * gain_a
+    if p.kind == ECHO and (stop := last_line_end(a, p.a_exit)) is not None:
+        # Leave out the start of a line that will never finish, so the echo does not repeat it.
+        at = max(int(stop * SR) - begin, 0)
+        voice = a.stems["vocals"][:, begin + at:leave] * gain_a
+        n = min(EDGE, voice.shape[1])
+        voice[:, :n] *= fade[::-1][:n]
+        head[:, at:] -= voice
+    ringing = head.copy()
     head[:, -EDGE:] *= fade
     if begin:
         head[:, :EDGE] *= fade[::-1]
@@ -276,7 +302,7 @@ def render(a: Song, b: Song, p: Plan) -> Mix:
     _add(out, head, 0)
     _add(out, tail, join - pre)
     if p.kind == ECHO:
-        _add(out, _echo(a.mix[:, leave - beat:leave] * gain_a, beat), size_a)
+        _add(out, _echo(ringing[:, -beat:], beat), size_a)
         # The riff's first notes come in alone. A drum hit there would sound like a hard cut.
         lead_in = land - int(pickup_time(b, p.b_land) * SR)
         if lead_in > EDGE:
