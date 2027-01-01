@@ -58,3 +58,48 @@ def test_real_models_find_the_beat(tmp_path, bpm):
     error = np.abs(grid[:, None] - beats[None]).min(1)
     assert np.median(error) < 0.010
     assert 60 / np.median(np.diff(grid)) == pytest.approx(bpm, rel=0.01)
+
+
+def test_half_speed_sections_are_counted_like_the_rest():
+    beats = np.arange(200) * 0.43
+    mixed = np.concatenate([beats[:60], beats[60:140:2], beats[140:]])
+    assert np.allclose(an.steady_tempo(mixed), beats)
+
+
+def test_stray_half_beats_are_dropped():
+    beats = np.arange(100) * 0.57
+    assert np.allclose(an.steady_tempo(np.sort(np.append(beats, beats[4:8] + 0.285))), beats)
+
+
+def test_stray_downbeats_do_not_break_the_bars():
+    beats = np.arange(200) * 0.5
+    idx, meter = an.build_bars(beats, np.sort(np.append(beats[::4], beats[[42, 46, 90, 94, 98]])))
+    assert meter == 4 and (np.diff(idx) == 4).all() and idx[0] == 0
+
+
+def test_a_really_short_bar_is_followed():
+    beats = np.arange(202) * 0.5
+    idx, _ = an.build_bars(beats, np.concatenate([beats[:100:4], beats[102::4]]))
+    assert sorted(np.diff(idx))[0] == 2 and (np.diff(idx) != 4).sum() == 1
+
+
+def test_missed_first_beat_is_recovered():
+    stems, beats, _ = synth.make(bpm=104, bars=40)
+    found = an.recover_start(beats[1:], sum(stems.values()))
+    assert len(found) == len(beats) and abs(found[0] - beats[0]) < 0.01
+
+
+def test_sections_settle_a_divided_tracker():
+    beats = np.arange(384) * 0.5
+    rng = np.random.default_rng(0)
+    parts = {k: np.zeros((2, 192 * 44100), np.float32) for k in ("drums", "bass", "other")}
+    for n, first in enumerate(range(0, 384, 48)):       # a new section every 12 bars
+        lo, hi = first * 22050, (first + 48) * 22050
+        t = np.arange(hi - lo) / 44100
+        for k in parts:
+            parts[k][:, lo:hi] = (0.05 + 0.2 * (n % 2)) * np.sin(2 * np.pi * 110 * 2 ** ((n * 5 % 12) / 12) * t)
+            parts[k][:, lo:hi] += 0.001 * rng.standard_normal(hi - lo)
+    wrong = np.arange(2, 384, 4)
+    divided = np.sort(np.concatenate([beats[2::4], beats[:120:4]]))
+    assert an.settle_downbeat(beats, wrong, 4, divided, parts)[0] == 0
+    assert an.settle_downbeat(beats, wrong, 4, beats[2::4], parts)[0] == 2     # tracker certain: keep

@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 MODELS = ROOT / "models"
 CACHE = ROOT / "engine" / ".cache"
 PEAK_MARGIN = -0.55      # how close to the best section another must score to count as a peak
+MAX_BPM = 165            # faster than this is counted at half speed
+COUNT_SHIFT = 16         # evidence, in downbeats, needed to believe a bar was cut short
 STEMS = ("drums", "bass", "other", "vocals")
 
 MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
@@ -156,25 +158,88 @@ def align_to_drums(beats: np.ndarray, drums: np.ndarray, reach: float = 0.035) -
     return out
 
 
+def steady_tempo(beats: np.ndarray) -> np.ndarray:
+    """Count the whole song one way. The tracker may switch between, say, 70 and 140 BPM."""
+    steps = np.diff(beats)
+    order = np.argsort(steps)
+    main = steps[order][np.searchsorted(np.cumsum(steps[order]), steps.sum() / 2)]    # median by time
+    is_fast, is_slow = np.abs(steps / main - 0.5) < 0.08, np.abs(steps / main - 2) < 0.2
+    if not is_fast.any() and not is_slow.any():
+        return beats
+    fine = main / 2 if is_fast.any() else main
+    parts = np.maximum(1, np.round(steps / fine).astype(int))
+    grid = np.concatenate([b + step * np.arange(n) / n for b, step, n in zip(beats, steps, parts)] + [beats[-1:]])
+    if 60 / fine <= MAX_BPM:
+        return grid
+    # Too fast to be the pulse: keep every second beat, on the side most original beats were on.
+    at = np.concatenate([[0], np.cumsum(parts)])[:-1][~is_fast]
+    return grid[int((at % 2).mean() > 0.5)::2]
+
+
 def build_bars(beats: np.ndarray, downbeat_times: np.ndarray):
-    """Return (downbeat indices, meter), filling missed downbeats."""
-    if len(downbeat_times) >= 2:
-        idx = np.unique(np.abs(beats[None] - downbeat_times[:, None]).argmin(1))
-        counts = Counter(int(d) for d in np.diff(idx) if 2 <= d <= 7)
-        meter = counts.most_common(1)[0][0] if counts else 4
-    else:
-        idx, meter = np.array([0]), 4
-    out = [int(idx[0])]
-    for d in idx[1:]:
-        gap = int(d) - out[-1]
-        if gap % meter == 0:
-            out.extend(range(out[-1] + meter, int(d), meter))
-        out.append(int(d))
-    while out[0] - meter >= 0:
-        out.insert(0, out[0] - meter)
-    while out[-1] + meter < len(beats):
-        out.append(out[-1] + meter)
-    return np.array(out), meter
+    """Return (downbeat indices, meter). Stray or missed downbeats do not break the count;
+    it only shifts where the song really gains or drops beats."""
+    if len(downbeat_times) < 2:
+        return np.arange(0, len(beats), 4), 4
+    idx = np.unique(np.abs(beats[None] - downbeat_times[:, None]).argmin(1))
+    counts = Counter(int(d) for d in np.diff(idx) if 2 <= d <= 7)
+    meter = max(counts, key=lambda d: d * counts[d]) if counts else 4
+    # Best path through "which beat of the bar is this", where changing the count costs something.
+    marked = np.zeros(len(beats), bool)
+    marked[idx] = True
+    score, back = np.zeros(meter), np.zeros((len(beats), meter), int)
+    for i in range(len(beats)):
+        if i:
+            stay, jump = np.roll(score, 1), int(score.argmax())
+            moved = score[jump] - COUNT_SHIFT > stay
+            back[i] = np.where(moved, jump, np.arange(-1, meter - 1) % meter)
+            score = np.where(moved, score[jump] - COUNT_SHIFT, stay)
+        if marked[i]:
+            score = score + np.where(np.arange(meter) == 0, 1.0, -1.0)
+    place = np.zeros(len(beats), int)
+    place[-1] = score.argmax()
+    for i in range(len(beats) - 1, 0, -1):
+        place[i - 1] = back[i][place[i]]
+    return np.where(place == 0)[0], meter
+
+
+def recover_start(beats: np.ndarray, mix: np.ndarray) -> np.ndarray:
+    """Add beats the tracker missed at the very start, if the music is already playing there."""
+    step = float(np.median(np.diff(beats[:17])))
+    usual = np.median(_db(_spans(mix, beats)))
+    early = []
+    at = beats[0] - step
+    while at > -0.03 and _db(_spans(mix, np.array([max(at, 0), at + step])))[0] > usual - 12:
+        early.insert(0, max(at, 0.0))
+        at -= step
+    return np.concatenate([early, beats])
+
+
+def settle_downbeat(beats, downbeats, meter, marked_times, stems) -> np.ndarray:
+    """Move every bar line when the tracker was divided and the song's sections say it chose wrong.
+
+    Sections start on a downbeat, so strong changes in the band show where bars begin.
+    """
+    phase = (np.abs(beats[None] - marked_times[:, None]).argmin(1) - downbeats[0]) % meter
+    votes = np.bincount(phase, minlength=meter) / len(phase)
+    span = 4 * meter
+    if (np.diff(downbeats) != meter).any() or len(beats) < 4 * span or votes[1:].max() < 0.2:
+        return downbeats
+    band = stems["bass"] + stems["other"]
+    chroma, colour = _spectra(band, beats)
+    chroma = chroma / (np.linalg.norm(chroma, axis=1, keepdims=True) + 1e-9)
+    level = [_z(_db(_spans(stems[k], beats) + 1e-5))[:, None] for k in ("drums", "bass", "other")]
+    f = np.concatenate(level + [3 * chroma, (colour - colour.mean(0)) / (colour.std(0) + 1e-6) / 3], axis=1)
+    change = np.zeros(len(f))
+    for i in range(span, len(f) - span):
+        change[i] = np.linalg.norm(f[i - span:i].mean(0) - f[i:i + span].mean(0))
+    near = [change[max(0, i - 6):i + 7].max() for i in range(len(f))]
+    strong = np.flatnonzero((change == near) & (change > 2 * np.median(change[span:-span])))
+    proof = np.bincount((strong - downbeats[0]) % meter, weights=change[strong], minlength=meter)
+    best = int(proof.argmax())
+    if best == 0 or votes[best] < 0.2 or len(strong) < 4 or proof[best] < 2 * proof[0]:
+        return downbeats
+    return np.arange((downbeats[0] + best) % meter, len(beats), meter)
 
 
 # ---------- features ----------
@@ -279,6 +344,16 @@ def find_arrivals(stem_level, level) -> np.ndarray:
     return np.where([v >= out[max(0, i - 2):i + 3].max() for i, v in enumerate(out)], out, 0)
 
 
+def add_drops(peaks, arrival, level) -> list:
+    """Count the 8 bars after a clear bass drop as a peak too. Finds the hook in songs that are
+    equally loud throughout. Drops in the first fifth are the song starting, not its hook."""
+    usual = np.median(level)
+    extra = [(int(i), int(i) + 8, -0.5) for i in np.flatnonzero(arrival >= 0.3)
+             if len(level) / 5 <= i <= len(level) - 8 and level[i:i + 8].mean() > usual - 1
+             and not any(i < end and first < i + 8 for first, end, _ in peaks)]
+    return sorted(peaks + extra)
+
+
 def count_onsets(x, times) -> np.ndarray:
     """Notes starting per bar. A lone ringing note scores near zero, a riff scores high."""
     hop = 512
@@ -324,6 +399,7 @@ def describe(name, mix, stems, beats, downbeats, meter) -> Song:
     song.peaks = find_peaks(song.level, song.vocal, features)
     song.arrival = find_arrivals([_db(_spans(song.stems[k], times)) for k in ("drums", "bass", "other")],
                                  song.level)
+    song.peaks = add_drops(song.peaks, song.arrival, song.level)
     song.phrase = int(np.argmax([(song.novelty + 2 * song.arrival)[r::8].sum() for r in range(8)]))
     song.onsets = count_onsets(song.stems["other"], times)
     return song
@@ -348,8 +424,11 @@ def analyse(path) -> Song:
                  **{n: np.clip(s * 16384, -32768, 32767).astype(np.int16) for n, s in stems.items()})
     if len(raw) < 32:
         raise ValueError(f"No steady beat found in {path.name}.")
-    beats = align_to_drums(smooth_grid(fill_gaps(raw)), stems["drums"])
+    beats = recover_start(smooth_grid(steady_tempo(fill_gaps(raw))), mix)
+    beats = align_to_drums(beats, stems["drums"])
     downbeats, meter = build_bars(beats, down)
+    if len(down) >= 2:
+        downbeats = settle_downbeat(beats, downbeats, meter, down, stems)
     if len(downbeats) < 9:
         raise ValueError(f"Too few bars found in {path.name}.")
     return describe(path.stem, mix, stems, beats, downbeats, meter)
