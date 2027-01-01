@@ -38,7 +38,10 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - **Notes:** if keys or tuning clash, the two songs' bass lines swap instead of overlapping.
 - **Volume:** the louder excerpt is turned down. B is then lifted by up to 6 dB as it lands if it would sound weaker than A, easing off over 24 bars.
 - **Vocals:** A's singer never stops mid-line. A pause of a bar or more at the landing is used as the stop. Otherwise the line finishes over B's beat, unless B's singer comes in.
-- **Echo:** A must leave on a loud beat, so there is something to echo. If B's riff starts just before the bar, those notes come in without drums.
+- **Beat grid:** the whole song is counted at one tempo, a missed first beat is added back, and bar lines follow the song's sections when the beat finder is divided.
+- **Peaks:** loud, sung, repeated sections, plus the 8 bars after a clear bass drop. Hearing a second peak is worth extra.
+- **Two versions:** one starts A from its beginning, the other well into the song (past the first eighth).
+- **Echo:** if A's singer has just begun a new line, that line is left out. A must leave on a loud beat, so there is something to echo. If B's riff starts just before the bar, those notes come in without drums.
 - **Output:** 44.1 kHz stereo, 24-bit FLAC, no clipping.
 
 ## Engine steps
@@ -60,6 +63,7 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - [ ] Shlok listens on IEMs. **Gate: phase 2 starts only when he is happy with the mixes.**
 
 ### Next: more song pairs
+- [x] Niggas In Paris x The Real Slim Shady: two echo outs (140 and 104.5 BPM are too far apart to blend). Waiting for his verdict.
 - [ ] Shlok adds songs and names combinations as `Song A -> Song B`.
 - [ ] Two mixes per combination, in different styles, best first. Where possible one starts song A from its beginning and the other partway in.
 - [ ] Batches of 4-5 combinations. Fix what he finds before the next batch.
