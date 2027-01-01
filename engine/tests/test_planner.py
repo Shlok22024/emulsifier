@@ -71,3 +71,9 @@ def test_song_that_opens_with_its_peak_still_mixes(a):
 def test_versions_are_different(a, b):
     plans = pl.choose(a, b, 4)
     assert len({(p.kind, p.a_exit, p.b_land) for p in plans}) == 4
+
+
+def test_two_versions_start_a_differently(a, b):
+    first, second = pl.choose(a, b, 2)
+    assert sorted([first.a_in == 0, second.a_in == 0]) == [False, True]
+    assert all(p.a_in == 0 or a.bar_time(p.a_in) >= a.duration / 8 for p in (first, second))

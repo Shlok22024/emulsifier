@@ -18,6 +18,7 @@ A_LENGTH, B_LENGTH = (50, 80, 105), (50, 78, 105)     # shortest, ideal, longest
 MAX_STRETCH = 0.08
 MAX_DETUNE = 0.25           # semitones apart before two songs' notes sound sour together
 KEY_OK = 0.45               # key similarity (-1..1) needed before notes may overlap
+SECOND_PEAK = 1.0           # worth of hearing another peak, on the scale of peak strength
 BUSY = 5                    # notes per bar that make an intro worth hearing
 BIAS = {HANDOVER: 0.1, BRIDGE: 0.2, ECHO: 0.0}
 
@@ -69,19 +70,24 @@ def _inside_peak(song: Song, bar: int) -> bool:
 def _full_peak(song: Song, first: int, end: int):
     """Strength of the best peak that plays completely between two bars, or None."""
     inside = [s for a, b, s in song.peaks if a >= first and b <= end]
-    return max(inside) if inside else None
+    return max(inside) + SECOND_PEAK * (len(inside) > 1) if inside else None
 
 
-def best_start(a: Song, leave: int, strict=True):
+def best_start(a: Song, leave: int, strict=True, top=None):
     """(score, bar) for where A should start if it leaves at `leave`."""
     options = []
+    usual = np.median(a.level)
     for k in range(leave):
+        if top is not None and (k > 0 if top else a.bar_time(k) < a.duration / 8):
+            continue
         begin = 0.0 if k == 0 else a.bar_time(k)
         length = _length_score(a.bar_time(leave) - begin, A_LENGTH if strict else (15, 80, 105))
         peak = _full_peak(a, k, leave)
         if length is None or (strict and peak is None):
             continue
         fresh = 0.35 if k == 0 else 0.25 * a.novelty[k] + 0.1 * _on_phrase(a, k) - 0.3 * _mid_line(a, k)
+        if k:       # open with energy, not in a quiet break
+            fresh += 0.3 * a.arrival[k] - 0.1 * np.clip(usual - 2 - a.level[k:k + 4].mean(), 0, 10)
         options.append((length + fresh + 0.3 * (peak if peak is not None else -1), k))
     return max(options) if options else None
 
@@ -107,9 +113,9 @@ def _keys_agree(a: Song, i: int, b: Song, j: int) -> bool:
     return float(ka @ kb / (np.linalg.norm(ka) * np.linalg.norm(kb) + 1e-9)) >= KEY_OK
 
 
-def _candidates(a: Song, b: Song, strict: bool) -> list:
+def _candidates(a: Song, b: Song, strict: bool, top=None) -> list:
     found = []
-    starts = {i: s for i in range(1, a.bars + 1) if (s := best_start(a, i, strict))}
+    starts = {i: s for i in range(1, a.bars + 1) if (s := best_start(a, i, strict, top))}
     ends = {j: e for j in range(b.bars) if (e := best_end(b, j, strict))}
 
     def seconds(i, middle, j):
@@ -174,22 +180,38 @@ def _candidates(a: Song, b: Song, strict: bool) -> list:
     return found
 
 
-def candidates(a: Song, b: Song) -> list:
-    found = _candidates(a, b, strict=True)
+def candidates(a: Song, b: Song, top=None) -> list:
+    """`top` limits A to starting from its beginning (True) or partway in (False)."""
+    found = _candidates(a, b, True, top)
     if not found:       # no complete peak fits, e.g. in a very short or unusual song
-        found = _candidates(a, b, strict=False)
+        found = _candidates(a, b, False, top)
     return found
 
 
 def choose(a: Song, b: Song, versions: int = 1) -> list:
-    """The best plans, each clearly different from the ones before it."""
-    picked = []
-    ranked = sorted(candidates(a, b), key=lambda p: -p.score)
-    for new_kind_only in (True, False):
+    """The best plans, each clearly different from the ones before it.
+
+    Of the first two, one starts A from its beginning and the other well into the song.
+    """
+    def rank(top=None):
+        return sorted(candidates(a, b, top), key=lambda p: -p.score)
+
+    def add(ranked, count, new_kind_only):
         for p in ranked:
-            if len(picked) >= versions:
-                return picked
+            if len(picked) >= count:
+                return
             if all(p.kind != q.kind or (not new_kind_only and
                    abs(p.a_exit - q.a_exit) + abs(p.b_land - q.b_land) >= 8) for q in picked):
                 picked.append(p)
+
+    picked = []
+    ranked = rank()
+    if versions > 1:
+        starts = {top: rank(top) for top in (True, False)}
+        add(sorted(starts[True] + starts[False], key=lambda p: -p.score), 1, True)
+        other = starts[picked[0].a_in != 0] if picked else []
+        add(other, 2, True)
+        add(other, 2, False)
+    add(ranked, versions, True)
+    add(ranked, versions, False)
     return picked
