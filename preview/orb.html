@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emulsifier orb preview</title>
+<style>
+:root{--a:#c98a5a;--b:#38b0ae;--yellow:#ffd21f;--text:#f4f3f1;--soft:#a3a1a6}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:#0a0a0c;color:var(--text);font:400 15px/1.4 "Segoe UI Variable","Segoe UI",Roboto,system-ui,sans-serif;display:flex;justify-content:center;overflow:hidden}
+main{width:100%;max-width:440px;height:100%;padding:20px 28px 28px;display:flex;flex-direction:column}
+nav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+nav button{background:none;border:0;color:var(--soft);font:inherit;font-size:13px;padding:8px 12px;border-radius:18px;cursor:pointer}
+nav button[aria-pressed=true]{background:#1d1d21;color:var(--text)}
+#stage{flex:1;min-height:0;position:relative;margin:0 -28px}
+#glow{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,var(--mixed) 0,transparent 58%);opacity:.12}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+h1{font-size:24px;font-weight:600;line-height:1.25;letter-spacing:-.01em;text-wrap:balance}
+h1 span{color:var(--soft);font-weight:400}
+#style{color:var(--soft);margin-top:4px}
+#bar{position:relative;height:36px;margin-top:18px;cursor:pointer;touch-action:none;outline-offset:2px}
+#bar i{position:absolute;top:15px;height:6px;border-radius:3px}
+#rest{left:0;right:0;background:#d9d8dc}
+#done{left:0;background:#77757d}
+#mark{background:var(--yellow);min-width:7px}
+#markdone{background:#a98a10}
+#knob{position:absolute;top:10px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:#fff;box-shadow:0 1px 5px #000a}
+#times{display:flex;justify-content:space-between;align-items:center;color:var(--soft);font-size:13px;font-variant-numeric:tabular-nums}
+#jump{background:none;border:0;color:var(--yellow);font:inherit;padding:8px;cursor:pointer}
+#controls{display:flex;justify-content:center;align-items:center;gap:32px;margin-top:10px}
+#controls button{border:0;cursor:pointer;color:var(--text);background:none;width:52px;height:52px;border-radius:50%;font:inherit;font-size:13px;transition:transform .12s ease-out}
+#controls button:active{transform:scale(.95)}
+#play{width:72px!important;height:72px!important;background:var(--text)!important;color:#0a0a0c!important;display:grid;place-items:center}
+button:focus-visible,#bar:focus-visible{outline:2px solid var(--yellow)}
+@media(max-height:620px){h1{font-size:19px}#play{width:56px!important;height:56px!important}#bar{margin-top:6px}}
+</style>
+<main>
+  <nav id="mixes" aria-label="Mix"></nav>
+  <div id="stage"><div id="glow"></div><canvas id="orb" aria-label="Orb moving with the music" role="img"></canvas></div>
+  <h1 id="title"></h1><p id="style"></p>
+  <div id="bar" role="slider" tabindex="0" aria-label="Position" aria-valuemin="0">
+    <i id="rest"></i><i id="done"></i><i id="mark"></i><i id="markdone"></i><b id="knob"></b>
+  </div>
+  <div id="times"><span id="now">0:00</span><button id="jump"></button><span id="left"></span></div>
+  <div id="controls">
+    <button id="back" aria-label="Back 10 seconds">-10 s</button>
+    <button id="play" aria-label="Play"><svg width="28" height="28" viewBox="0 0 28 28" fill="currentColor"><path id="icon"/></svg></button>
+    <button id="ahead" aria-label="Forward 10 seconds">+10 s</button>
+  </div>
+</main>
+<script>/*MIXES*/</script>
+<script>
+const $ = id => document.getElementById(id), audio = new Audio();
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+let mix, context, analyser, bins;
+
+// ---------- player ----------
+MIXES.forEach((m, i) => {
+  const b = document.createElement("button");
+  b.textContent = `${m.a} x ${m.b}`; b.onclick = () => choose(i); $("mixes").append(b);
+});
+function choose(i) {
+  audio.pause(); mix = MIXES[i];
+  if (!mix.url) {
+    const raw = atob(mix.audio), bytes = new Uint8Array(raw.length);
+    for (let k = 0; k < raw.length; k++) bytes[k] = raw.charCodeAt(k);
+    mix.url = URL.createObjectURL(new Blob([bytes], {type: "audio/mpeg"})); mix.audio = null;
+  }
+  audio.src = mix.url;
+  [...$("mixes").children].forEach((b, k) => b.setAttribute("aria-pressed", k === i));
+  $("title").innerHTML = ""; $("title").append(mix.a, Object.assign(document.createElement("span"), {textContent: " into "}), mix.b);
+  $("style").textContent = mix.style[0].toUpperCase() + mix.style.slice(1);
+  $("jump").textContent = `Transition at ${clock(mix.start)}`;
+  const pc = v => v / mix.length * 100 + "%";
+  $("mark").style.left = $("markdone").style.left = pc(mix.start); $("mark").style.width = pc(mix.end - mix.start);
+  $("bar").setAttribute("aria-valuemax", Math.round(mix.length));
+  show(); face();
+}
+function show() {
+  const t = audio.currentTime, pc = t / mix.length * 100 + "%";
+  $("done").style.width = $("knob").style.left = pc;
+  $("markdone").style.width = Math.max(0, Math.min(t, mix.end) - mix.start) / mix.length * 100 + "%";
+  $("now").textContent = clock(t); $("left").textContent = "-" + clock(Math.max(0, mix.length - t));
+  $("bar").setAttribute("aria-valuenow", Math.round(t)); $("bar").setAttribute("aria-valuetext", clock(t));
+}
+const seek = t => { audio.currentTime = Math.max(0, Math.min(mix.length - .1, t)); show(); };
+function toggle() {
+  if (!context) {
+    context = new AudioContext(); analyser = context.createAnalyser();
+    analyser.fftSize = 2048; analyser.smoothingTimeConstant = .5; bins = new Uint8Array(analyser.frequencyBinCount);
+    context.createMediaElementSource(audio).connect(analyser); analyser.connect(context.destination);
+  }
+  context.resume(); audio.paused ? audio.play() : audio.pause();
+}
+const face = () => { $("icon").setAttribute("d", audio.paused ? "M8 4v20l16-10z" : "M7 4h5v20H7zM16 4h5v20h-5z"); $("play").setAttribute("aria-label", audio.paused ? "Play" : "Pause"); };
+audio.onplay = audio.onpause = face; face();
+$("play").onclick = toggle; $("back").onclick = () => seek(audio.currentTime - 10); $("ahead").onclick = () => seek(audio.currentTime + 10);
+$("jump").onclick = () => { seek(mix.start - 5); if (audio.paused) toggle(); };
+const drag = e => { const r = $("bar").getBoundingClientRect(); seek((e.clientX - r.left) / r.width * mix.length); };
+$("bar").onpointerdown = e => { $("bar").setPointerCapture(e.pointerId); drag(e); };
+$("bar").onpointermove = e => { if ($("bar").hasPointerCapture(e.pointerId)) drag(e); };
+onkeydown = e => {
+  if (e.key === "ArrowLeft") seek(audio.currentTime - 5); else if (e.key === "ArrowRight") seek(audio.currentTime + 5);
+  else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); toggle(); }
+};
+
+// ---------- orb ----------
+const DOTS = 16000, PAST = 64, gl = $("orb").getContext("webgl2", {alpha: true});
+const vertex = `#version 300 es
+precision highp float;
+in vec3 p; uniform vec3 past[${PAST}]; uniform float turn, flow, size, side, loud; uniform vec2 fit; uniform vec3 colA, colB;
+out vec4 tint;
+vec3 at(float d){ float x = clamp(d, 0., .999) * ${PAST - 1}.; int i = int(x); return mix(past[i], past[i + 1], fract(x)); }
+float field(vec3 q){ return sin(q.x * 2.3 + flow) * cos(q.y * 2.1 - flow * .7) + sin(q.z * 2.7 + q.x * 1.3 + flow * .6); }
+void main(){
+  // Sound enters at a slowly wandering point and travels round the sphere as rings.
+  vec3 src = normalize(vec3(sin(flow * .31), cos(flow * .23), .8));
+  float away = acos(clamp(dot(p, src), -1., 1.)) / 3.14159;
+  vec3 s = at(away);
+  float ripple = s.x * .17 + s.y * .09 * sin(p.y * 15. + p.x * 9. + flow) + s.z * .06 * sin(p.x * 41. + p.y * 37.);
+  ripple *= 1. - .35 * away;
+  vec3 q = p * (1. + .012 * field(p * 2.) + ripple);
+  float c = cos(turn), n = sin(turn);
+  q = vec3(c * q.x + n * q.z, q.y, c * q.z - n * q.x);
+  float t = .3; q = vec3(q.x, cos(t) * q.y - sin(t) * q.z, sin(t) * q.y + cos(t) * q.z);
+  float depth = 3.4 / (3.4 - q.z), front = smoothstep(-1., 1., q.z);
+  gl_Position = vec4(q.xy * depth * fit, 0., 1.);
+  float moved = clamp(abs(ripple) * 7., 0., 1.);
+  gl_PointSize = size * depth * (.75 + .8 * moved);
+  vec3 col = mix(colA, colB, smoothstep(-.75, .75, field(p) * .75 + p.y * .5 + side));
+  float rim = 1. - abs(q.z) / length(q);
+  tint = vec4(mix(col, vec3(1), .35 * moved * front), (.10 + .28 * front) * (.55 + .5 * rim) + .55 * moved * front);
+}`;
+const fragment = `#version 300 es
+precision mediump float; in vec4 tint; out vec4 o;
+void main(){ float r = length(gl_PointCoord - .5) * 2.; float a = tint.a * smoothstep(1., .35, r); o = vec4(tint.rgb * a, a * .5); }`;
+let at = {}, past = new Float32Array(PAST * 3);
+if (gl) {
+  const program = gl.createProgram();
+  for (const [kind, code] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+    const s = gl.createShader(kind); gl.shaderSource(s, code); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+    gl.attachShader(program, s);
+  }
+  gl.linkProgram(program); gl.useProgram(program);
+  const dots = new Float32Array(DOTS * 3);
+  for (let i = 0; i < DOTS; i++) {
+    const y = 1 - 2 * (i + .5) / DOTS, r = Math.sqrt(1 - y * y), g = i * 2.399963;
+    dots.set([Math.cos(g) * r, y, Math.sin(g) * r], i * 3);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, dots, gl.STATIC_DRAW);
+  const p = gl.getAttribLocation(program, "p"); gl.enableVertexAttribArray(p); gl.vertexAttribPointer(p, 3, gl.FLOAT, false, 0, 0);
+  for (const u of ["past", "turn", "flow", "size", "side", "fit", "colA", "colB"]) at[u] = gl.getUniformLocation(program, u);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+} else $("style").after("This browser cannot draw the orb.");
+
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const band = (lo, hi) => { let s = 0, a = Math.round(lo / 23.4), b = Math.round(hi / 23.4); for (let i = a; i < b; i++) s += bins[i]; return s / (b - a) / 255; };
+const mean = [0, 0, 0], now = [0, 0, 0];
+let last = performance.now(), owed = 0, turn = 0, flow = 0, side = -.7;
+function frame(t) {
+  const dt = Math.min(.05, (t - last) / 1000); last = t;
+  const playing = analyser && !audio.paused;
+  if (playing) analyser.getByteFrequencyData(bins);
+  [[30, 150], [250, 2200], [4000, 12000]].forEach(([lo, hi], i) => {
+    const v = playing ? band(lo, hi) : 0;
+    mean[i] += (v - mean[i]) * Math.min(1, dt * .8);
+    // Loud music is loud all the time, so react to what rises above its own average.
+    const hit = playing ? Math.max(0, v - mean[i] * .82) * 3.2 : 0;
+    now[i] += (Math.min(1, hit) - now[i]) * Math.min(1, dt * (hit > now[i] ? 40 : 9));
+  });
+  for (owed += dt * 60; owed >= 1; owed--) { past.copyWithin(3, 0); past.set(now); }
+  turn += dt * (calm ? .05 : .28); flow += dt * (calm ? .1 : .45);
+  const x = audio.currentTime, part = Math.max(0, Math.min(1, (x - mix.start + 2) / (mix.end - mix.start + 4)));
+  side += (-.7 + 1.4 * part - side) * Math.min(1, dt * 2);
+  const f = part, A = rgb(mix.colours[0]), B = rgb(mix.colours[1]);
+  $("glow").style.setProperty("--mixed", `rgb(${A.map((v, i) => Math.round(255 * (v + (B[i] - v) * f)))})`);
+  $("glow").style.opacity = .12 + .2 * now[0];
+  if (gl) {
+    const c = $("orb"), d = Math.min(2, devicePixelRatio), w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    const r = Math.min(w, h) * .72;
+    gl.uniform2f(at.fit, r / w, r / h); gl.uniform1f(at.size, Math.max(1.6, r / 190));
+    gl.uniform1f(at.turn, turn); gl.uniform1f(at.flow, flow); gl.uniform1f(at.side, side);
+    gl.uniform3fv(at.past, past); gl.uniform3fv(at.colA, A); gl.uniform3fv(at.colB, B);
+    gl.drawArrays(gl.POINTS, 0, DOTS);
+  }
+  if (!audio.paused) show();
+  requestAnimationFrame(frame);
+}
+choose(0); requestAnimationFrame(frame);
+</script>
+</html>

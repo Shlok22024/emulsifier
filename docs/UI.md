@@ -18,6 +18,9 @@ Shlok's ideas, first collected 2026-12-28. To be refined. Built in phase 3, afte
 - The most common colour does not work: Beat It gives near-black, grey and beige, Y Que Fue gives black and grey.
 - The strongest real colour does not fully work either: both give nearly the same brown (#986949 and #a96e49). Y Que Fue also has small areas of teal (#38b0ae) and purple (#c04cc1).
 
+## Preview
+`preview/build.py` writes `output/Orb preview.html`: the orb, progress bar and colours with two real mixes. Opens offline with a double-click. It contains music, so it is never committed or uploaded. It tries out the proposals below, which still need Shlok's verdict.
+
 ## Proposed, not agreed
 - Ignore black, white and grey. If both songs give a similar colour, use the next colour from one of them. Brighten if too dull for a dark screen.
 - Song A's colour leads at first, both flow during the transition, song B's leads after it.
