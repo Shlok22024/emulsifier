@@ -8,7 +8,7 @@ from scipy.signal import butter, sosfilt
 
 from .analysis import STEMS, Song
 from .audio import SR, loudness
-from .planner import ECHO, HANDOVER, Plan
+from .planner import ECHO, HANDOVER, SLIDE, Plan
 
 EDGE = int(0.012 * SR)      # crossfade that ends exactly on each join
 CEILING = 10 ** (-1 / 20)
@@ -68,6 +68,40 @@ def warp(x, src, dst):
         out[:, at:at + want] += piece
         i = k
     out[:, -EDGE:] *= np.linspace(1, 0, EDGE, dtype=np.float32)
+    return out
+
+
+def respace(drums, src, dst):
+    """Like warp, but moves each drum hit to its new time without stretching it.
+
+    Large tempo changes smear stretched drums. Samplers cut at the hits instead.
+    """
+    src, dst = np.asarray(src, float), np.asarray(dst, float)
+    hop, pre = 64, int(0.004 * SR)
+    lo, hi, origin = int(src[0]) - SR // 20, int(src[-1]), int(round(dst[0])) - EDGE
+    mono = _take(drums, lo, hi).mean(0)
+    env = np.sqrt((mono[:len(mono) // hop * hop].reshape(-1, hop) ** 2).mean(1))
+    rise = np.maximum(0, env[3:] - env[:-3])
+    floor = 0.2 * np.percentile(rise, 99.8)
+    cuts = [lo + (i + 2) * hop for i in range(len(rise))
+            if rise[i] > floor and rise[i] == rise[max(0, i - 40):i + 41].max()]
+    cuts = np.array([c for c in cuts if src[0] - 0.02 * SR <= c < hi - 2 * EDGE] + [hi])
+    cuts = cuts[np.diff(cuts, prepend=-SR) > 2 * EDGE]       # one cut per hit
+    out = np.zeros((2, int(round(dst[-1])) - origin), np.float32)
+    first = int(cuts[0] - src[0])
+    if first > pre:         # whatever rings on before the first hit
+        _add(out, _take(drums, int(src[0]) - EDGE, cuts[0] - pre) *
+             np.interp(np.arange(EDGE + first - pre), [0, EDGE, EDGE + first - 2 * pre, EDGE + first - pre],
+                       [0, 1, 1, 0]).astype(np.float32), 0)
+    times = np.interp(cuts, src, dst)
+    times[0] += min(0, cuts[0] - src[0])
+    for c, e, t, u in zip(cuts, cuts[1:], times, times[1:]):
+        size = int(min(e - c, u - t + pre))
+        piece = _take(drums, c - pre, c - pre + size)
+        piece[:, :pre] *= np.linspace(0, 1, pre, dtype=np.float32)
+        n = min(size // 3, int(0.03 * SR))
+        piece[:, size - n:] *= np.linspace(1, 0, n, dtype=np.float32)
+        _add(out, piece, int(round(t)) - pre - origin)
     return out
 
 
@@ -149,6 +183,16 @@ def vocal_stop(a: Song, b: Song, p: Plan) -> float:
     return after[0] if after else before[-1] if before else float(min(last, p.lead + 1))
 
 
+def first_pause(a: Song, p: Plan) -> float:
+    """For a tempo slide: when A's singer first finishes a line, in output bars, within two bars."""
+    t = a.bar_time(p.a_exit)
+    level = _frames(a.stems["vocals"], t, a.bar_time(p.a_exit + 2))
+    loud = np.percentile(_frames(a.stems["vocals"], a.bar_time(max(0, p.a_exit - 8)), t), 90)
+    edges = np.flatnonzero(np.diff(np.concatenate([[False], level < loud - 16, [False]]).astype(int)))
+    pauses = [s for s, e in zip(edges[::2], edges[1::2]) if e - s >= 9]
+    return 2 * (pauses[0] + 1) / len(level) if pauses else 1.0
+
+
 def pickup_time(b: Song, bar: int) -> float:
     """When the first note of a riff that leads into this bar begins, at most one bar early."""
     d = b.downbeats[bar]
@@ -212,6 +256,13 @@ def _automation(p: Plan, stop: float = None):
             gain_a["bass"] = [(0, 1), (land - 0.05, 0.9), (land, 0), (end, 0)]
             gain_b["bass"] = [(0, 0), (land - 0.05, 0), (land, 1), (end, 1)]
         return gain_a, gain_b
+    if p.kind == SLIDE:
+        # Only A's beat changes speed. B waits, then starts whole on its first beat.
+        gain_a = dict(vocals=[(0, 1), (stop, 1), (stop + 0.04, 0), (end, 0)], other=[(0, 1), (land / 2, 0.7), (land - 0.05, 0.7), (land, 0), (end, 0)],
+                      bass=[(0, 1), (land - 0.1, 0.9), (land, 0), (end, 0)],
+                      drums=[(0, 1), (land - 0.01, 1), (land, 0.5), (land + 0.25, 0), (end, 0)])
+        whole = [(0, 0), (land - 0.02, 0), (land - 0.005, 1), (end, 1)]
+        return gain_a, dict.fromkeys(STEMS, whole)
     # Drum bridge: A's drums carry everything until B lands, then leave gradually.
     quarter = land / 4
     bass_out = [(0, 1), (land / 2, 0), (end, 0)] if p.notes_clash and p.intro else \
@@ -277,13 +328,15 @@ def render(a: Song, b: Song, p: Plan) -> Mix:
         size = int(dst[-1])
         resume, join, start = int(round(b.bar_time(p.b_land + p.tail) * SR)), size_a + size, size_a
         pre = EDGE
-        auto_a, auto_b = _automation(p, vocal_stop(a, b, p) if p.kind == HANDOVER else None)
+        stop = vocal_stop(a, b, p) if p.kind == HANDOVER else first_pause(a, p) if p.kind == SLIDE else None
+        auto_a, auto_b = _automation(p, stop)
         layers = {k: np.zeros((2, size + EDGE), np.float32) for k in "ab"}
         for key, song, src, auto, gain in (("a", a, src_a, auto_a, gain_a),
                                            ("b", b, src_b, auto_b, gain_b * lift)):
             bars = np.interp(np.arange(size), dst, np.arange(len(dst)) * (p.lead + p.tail) / (len(dst) - 1))
             for stem in STEMS:
-                y = warp(song.stems[stem], src, dst)
+                fit = respace if p.kind == SLIDE and key == "a" and stem == "drums" else warp
+                y = fit(song.stems[stem], src, dst)
                 curve = np.interp(bars, *zip(*auto[stem]))
                 layers[key] += y * np.concatenate([np.full(EDGE, curve[0]), curve]).astype(np.float32) * gain
 

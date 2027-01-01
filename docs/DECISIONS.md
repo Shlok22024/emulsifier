@@ -21,3 +21,4 @@ Recorded once. Not reopened without new information.
 - **D-017 · Output has one folder per combination.** Current mixes, `Notes.txt` with scores and feedback, `Older/` for replaced versions, and one `Overview.txt`. The engine adds to the notes and never rewrites them. · Shlok's choice 2026-12-28 · Final
 - **D-018 · The app never shows album images.** A particle orb takes their place. Covers may be read for colour only. · Shlok's requirement 2026-12-28 · Final
 - **D-019 · Of two versions, one starts song A from its beginning and the other partway in.** Shlok then labels whether A needs its beginning. · Agreed 2026-12-28, built 2027-01-01 · Final
+- **D-020 · For large tempo changes, drum hits are moved, not stretched.** Stretching by 25% smeared them: 37% landed within 10 ms, against 80% when moved (same measurement). · 2027-01-01 · Provisional, awaiting Shlok's verdict on the tempo slide

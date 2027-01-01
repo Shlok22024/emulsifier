@@ -11,7 +11,7 @@ import soundfile as sf
 from .analysis import ROOT, Song, analyse
 from .audio import SR
 from .library import add_mix
-from .planner import ECHO, choose
+from .planner import ECHO, choose, slides
 from .render import render
 
 
@@ -56,6 +56,8 @@ def main() -> int:
     ap.add_argument("song_b", type=Path)
     ap.add_argument("--versions", type=int, default=1, help="how many different transitions to make")
     ap.add_argument("--out", type=Path, default=ROOT / "output")
+    ap.add_argument("--slide", action="store_true", help="make one tempo slide instead, for songs far apart in tempo")
+    ap.add_argument("--start", help="with --slide: where song A starts, e.g. 1:07 (nearest bar)")
     args = ap.parse_args()
     began = time.time()
     try:
@@ -68,7 +70,18 @@ def main() -> int:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     base = f"{short_title(a.name)} x {short_title(b.name)}"
-    for plan in choose(a, b, args.versions):
+    if args.slide:
+        start = None
+        if args.start:
+            m, _, s = args.start.rpartition(":")
+            start = min(range(a.bars), key=lambda i: abs(a.bar_time(i) - int(m or 0) * 60 - float(s)))
+        plans = slides(a, b, start)[:1]
+        if not plans:
+            print("No part of song A has drums strong enough for a tempo slide.", file=sys.stderr)
+            return 1
+    else:
+        plans = choose(a, b, args.versions)
+    for plan in plans:
         mix = render(a, b, plan)
         text = report(a, b, plan, mix)
         target = add_mix(args.out, base, mix.audio, plan.kind, clock(mix.audio.shape[1] / SR), text)

@@ -9,13 +9,16 @@ from dataclasses import dataclass
 import numpy as np
 
 from .analysis import Song, key_scores
+from .audio import SR
 
 HANDOVER, BRIDGE, ECHO = "gradual handover", "drum bridge", "echo out"
+SLIDE = "tempo slide"       # on request only: A's drums slow down or speed up into B's tempo
 
 # Tuned by listening. See docs/PLAN.md, "Rules".
 MAX_TOTAL = 210.0           # seconds, hard limit for the whole mix
 A_LENGTH, B_LENGTH = (50, 80, 105), (50, 78, 105)     # shortest, ideal, longest, in seconds
 MAX_STRETCH = 0.08
+MAX_SLIDE = 0.35            # tempo change that A's drums alone can still carry
 MAX_DETUNE = 0.25           # semitones apart before two songs' notes sound sour together
 KEY_OK = 0.45               # key similarity (-1..1) needed before notes may overlap
 SECOND_PEAK = 1.0           # worth of hearing another peak, on the scale of peak strength
@@ -186,6 +189,45 @@ def candidates(a: Song, b: Song, top=None) -> list:
     if not found:       # no complete peak fits, e.g. in a very short or unusual song
         found = _candidates(a, b, False, top)
     return found
+
+
+def slides(a: Song, b: Song, start: int = None) -> list:
+    """Tempo slides, best first. A's drums must stay strong while they change speed."""
+    tail, found = 1, []
+
+    def drums(start, stop):
+        x = a.stems["drums"][:, int(start * SR):int(stop * SR)]
+        return 10 * np.log10(float((x ** 2).mean()) + 1e-10)
+
+    level = np.array([drums(a.bar_time(i), a.bar_time(i + 1)) for i in range(a.bars)])
+    strong = level > np.percentile(level, 90) - 6
+    ends = {j: e for j in range(b.bars) if b.arrival[j] > 0.2 and (e := best_end(b, j))}
+    for i, lead in ((i, n) for n in (7, 8) for i in range(1, a.bars - n - tail + 1) if a.meter == b.meter):
+        if not strong[i:i + lead].all() or not a.regular[i:i + lead + tail].all():
+            continue
+        if start is None:
+            begin = best_start(a, i) or best_start(a, i, strict=False)
+        else:
+            length = _length_score(a.bar_time(i) - a.bar_time(start), A_LENGTH) if start < i else None
+            begin = None if length is None else (length, start)
+        if begin is None:
+            continue
+        # The singer has to finish early, before the slowing would be heard in the voice.
+        d = a.downbeats[i]
+        pause = bool((~a.vocal_beat[d:d + a.meter + 1]).any())
+        land = a.bar_time(i + lead)     # no thin moment just before B arrives
+        thin = max(0, np.median(level[strong]) - 2 - drums((a.bar_time(i + lead - 1) + land) / 2, land))
+        for j, end in ends.items():
+            bar_a, bar_b = (float(np.median(np.diff(s.beats))) * s.meter for s in (a, b))
+            ratio, stretch = tempo_match(bar_a, bar_b)
+            total = a.bar_time(i) - a.bar_time(begin[1]) + lead * (bar_a * ratio + bar_b) / 2 \
+                + b.bar_time(end[1]) - b.bar_time(j)
+            if abs(stretch) > MAX_SLIDE or ratio != 1 or total > MAX_TOTAL - 1:
+                continue
+            found.append(Plan(SLIDE, begin[1], i, lead, tail, j, end[1], ratio, stretch, not _keys_agree(a, i, b, j),
+                              score=begin[0] + end[0] + 0.9 * b.arrival[j] + 0.3 * pause - 0.1 * thin
+                              + 0.3 * _on_phrase(a, i + lead) + 0.3 * a.novelty[min(i + lead, a.bars - 1)]))
+    return sorted(found, key=lambda p: -p.score)
 
 
 def choose(a: Song, b: Song, versions: int = 1) -> list:

@@ -154,3 +154,29 @@ def test_echo_leaves_out_a_line_that_just_started():
     s.stems["vocals"][:, int((t - 1.2) * SR):int((t - 0.5) * SR)] = 0      # pause, then a new line
     assert last_line_end(s, 20) == pytest.approx(t - 1.2, abs=0.05)
     assert last_line_end(s, 10) is None                                   # no pause: leave it alone
+
+
+def test_tempo_slide_moves_hits_exactly_and_lands_on_the_beat():
+    from emulsifier.render import _grids, respace
+    a = synth.song("a", bpm=140, bars=72, vocals=((8, 40),))
+    b = synth.song("b", bpm=105, bars=72, seed=1, drop=0, vocals=((4, 60),))
+    p = pl.slides(a, b)[0]
+    src_a, _, dst = _grids(a, b, p)
+    speeds = np.diff(dst[:p.lead * 4 + 1])
+    assert (np.diff(speeds) > 0).all()                              # slows steadily, no jump
+    assert speeds[-1] == pytest.approx(60 / 105 * SR, rel=0.02)     # and arrives at B's tempo
+    clicks = np.zeros_like(a.stems["drums"])
+    for s in src_a:
+        clicks[:, int(s):int(s) + 400] = 0.5
+    y = np.abs(respace(clicks, src_a, dst)).max(0)
+    for t in dst[1:p.lead * 4]:
+        at = int(t) + int(0.012 * SR)
+        near = np.flatnonzero(y[at - 2000:at + 2000] > 0.25)
+        assert abs(near[0] - 2000) < 0.004 * SR
+    mix = render(a, b, p)
+    assert np.abs(mix.audio).max() <= CEILING + 1e-4
+
+
+def test_tempo_slide_is_only_made_on_request():
+    a, b = synth.song("a", bpm=140, bars=72), synth.song("b", bpm=105, bars=72, seed=1, drop=0)
+    assert pl.slides(a, b) and {p.kind for p in pl.candidates(a, b)} == {pl.ECHO}
