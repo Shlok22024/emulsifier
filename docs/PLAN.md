@@ -70,7 +70,8 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - [x] Niggas In Paris x The Real Slim Shady: two echo outs approved 2027-01-01 (140 and 104.5 BPM are too far apart to blend). A tempo slide is on trial.
 - [x] Khair Mangda and Chunar, both directions, two melodic blends each. All four approved 2027-01-01, with blend points picked by hand.
 - [x] The engine finds melodic blend points itself and offers the style without being asked.
-- [ ] Shlok's next combination, with no times or styles chosen by Claude: the real test.
+- [x] Shlok's next combination, with no times or styles chosen by Claude: In The Pool and Mia & Sebastian's Theme, 2027-01-01. **Failed, all four rejected.** Without singers or drums the engine fell back to echo out, and it compared neither notes nor phrase endings.
+- [ ] Music without singers or drums: proposed to Shlok, awaiting go-ahead. Hand-made blends first, then engine rules, then two unseen soundtracks.
 - [ ] Shlok adds songs and names combinations as `Song A -> Song B`.
 - [ ] Two mixes per combination, in different styles, best first. Where possible one starts song A from its beginning and the other partway in.
 - [ ] Batches of 4-5 combinations. Fix what he finds before the next batch.
