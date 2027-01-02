@@ -1,6 +1,6 @@
 # Learning Roadmap
 
-**Status:** direction agreed with Shlok on 2027-01-02. Stage 1 waits for approval. Nothing is built yet.
+**Status:** direction agreed with Shlok on 2027-01-02. Stage 1 starts when the songs are ready. Nothing is built yet.
 
 ## Goal
 
@@ -24,18 +24,19 @@ Stage 3 is a stepping stone. The mixer is finished only when stage 4 is.
 
 ## Songs
 
-- About 100 old Bollywood songs, and 40 to 50 Western songs and Bollywood songs from 2000 to 2010.
-- **Songs are read from the folders where they already are. They are never copied, moved, renamed or changed.** Only the prepared data is stored, in `engine/.cache`: about 175 MB per song, so about 26 GB for 150 songs.
+- 300 songs in three equal groups of 100: old Bollywood, new Bollywood, and Western including rap and hip hop.
+- Shlok makes a separate folder for them. The songs in it are only read, never changed. Their organised music folders are not touched.
+- Prepared data is stored in `engine/.cache`: about 175 MB per song, so about 52 GB for 300 songs. Preparing takes about 40 seconds per song, 3 to 4 hours in all.
 - Songs, prepared data and mixes are never committed (D-009).
-- 20 songs of both kinds are hidden from training from the start. No other version of a hidden song may be in training.
+- 30 songs, 10 of each group, are hidden from training from the start. No other version of a hidden song may be in training.
+- Left out of training: Billie Jean, Ek Pal Ka Jeena, and any pair Shlok wants to test later. Also remixes, mashups, medleys and DJ mixes, because they already contain transitions.
 
 ## Batches
 
-- A batch is 30 songs, always a mix of old and new. A bucket is 3 batches.
+- A batch is 30 songs, 10 of each group. A bucket is 3 batches. The 270 training songs make 3 buckets.
 - Training uses every song so far, not only the newest batch. Otherwise the model forgets the earlier ones.
-- After each batch the computer measures itself on the hidden songs. That shows whether more songs still help.
+- After each batch the computer measures itself on the hidden songs, each group separately. That shows whether more songs still help.
 - Shlok rates only when a bucket is finished.
-- Old and new songs are heard equally often, although there are fewer new ones.
 
 ## Stage 1 in detail
 
@@ -43,7 +44,7 @@ Stage 3 is a stepping stone. The mixer is finished only when stage 4 is.
 2. **Fit:** the same moment of a song's stems belongs together. Stems that are shifted in time, moved in pitch, or taken from another song do not. The model learns to tell them apart.
 3. **Faults:** good passages are damaged on purpose: a cut word, a tempo jump, a clash of keys, a gap, a loudness jump, two singers at once. The model learns which fault it is and when it happens.
 4. **Both halves of every example come from the same recording**, so the model cannot learn that an old or noisy recording means good or bad.
-5. **Test on hidden songs**, old and new reported separately.
+5. **Test on hidden songs**, each group reported separately.
 6. **Question without a hint:** where do Billie Jean and Ek Pal Ka Jeena fit best? Shlok hears a match at 0:39 of the second song. Neither song is used for training.
 
 ## Known risks
@@ -51,5 +52,6 @@ Stage 3 is a stepping stone. The mixer is finished only when stage 4 is.
 - Natural music shows what fits, not what makes a good transition. Only Shlok's choices teach that.
 - 39 graded mixes are too few, and 14 of the 17 rejected ones are echo outs.
 - The mixer may learn to please the judge without sounding good. Shlok checks a sample in every round.
+- All three groups are songs with singing. Film scores and solo piano are not covered, so the judge may be unreliable there.
 - The PC has a 4 GB graphics card, so only small models can be trained.
 - Claude cannot hear. Measurements are never reported as "it sounds good".
