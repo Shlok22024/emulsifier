@@ -3,7 +3,7 @@
 Every time below was chosen by Claude from the notes of both recordings. What Shlok approves becomes engine
 rules; the rest is thrown away.
 
-Run from the engine folder:  .venv/Scripts/python ../experiments/orchestral_blends.py [--save]
+Run from the engine folder:  .venv/Scripts/python ../experiments/orchestral_blends.py [--save NAME_OF_BLEND]
 """
 
 import sys
@@ -21,7 +21,9 @@ H_HORNS, H_HUSH, H_REST, H_NEXT = 62.32, 125.52, 131.42, 132.21
 H_PLUCK, H_SWELL, H_BUILD, H_RESOLVE, H_STAB = 139.50, 150.24, 186.65, 205.82, 238.03
 M_FIRST, M_THEME, M_REPRISE, M_QUIET, M_REST, M_FINAL = 0.16, 9.36, 106.70, 64.61, 76.19, 180.28
 M_BEAT = .575
+H_GRAND, M_BUILD = 287.28, 102.16
 RING, LEVEL = 12, 7
+HOLD_RING, HOLD_LEVEL, MARCH_LIFT = 12, 7, 6
 
 
 def march_opening(m, gain, stop, fade_out):
@@ -93,8 +95,23 @@ def march_hedwig_build(m, h):
     return lay(parts + [last, (begin, hold), (at, second)]), at, at + 1
 
 
+def hedwig_march_build(h, m):
+    """Hedwig's Theme lands on its great C chord. It rings for two beats at full strength, and the March's build-up,
+    which stands on the same C, grows out of it into the March's theme. The mirror image of the
+    approved blend the other way round."""
+    first = piece(h, H_BUILD - E, H_GRAND + .30, [(0, 2), (190, 1), (192, 0)], fade_in=.3, fade_out=.1)
+    at = H_GRAND - H_BUILD + 2 * M_BEAT
+    hold, k = ring(first, HOLD_RING, HOLD_LEVEL, .5)
+    begin = (first.shape[1] - k) / SR
+    t = begin + np.arange(hold.shape[1]) / SR
+    hold *= np.interp(t, [at, at + 2.5], [1, 0]) ** 2
+    march = piece(m, M_BUILD - E, 183.3, [(0, MARCH_LIFT), (103.5, MARCH_LIFT), (106.5, 0)], fade_in=.03, fade_out=.3)
+    return lay([(0, first), (begin, hold), (at, march)]), at, at + 1
+
+
 HM, MH = "Hedwig's Theme x The Imperial March", "The Imperial March x Hedwig's Theme"
 BLENDS = [(HM, "resolved chord", hedwig_march_resolve), (HM, "answered chord", hedwig_march_hush),
+          (HM, "rising build-up", hedwig_march_build),
           (MH, "answered chord", march_hedwig_hush), (MH, "rising build-up", march_hedwig_build)]
 
 if __name__ == "__main__":
@@ -111,7 +128,7 @@ if __name__ == "__main__":
         k = int(2 * start)
         print("  each half second around it:", *(f"{v:.0f}{'*' if i == k else ''}" for i, v in enumerate(sec) if k - 12 <= i < k + 24))
         print("  whole mix, each 4 s:", *(f"{10 * np.log10(np.mean(10 ** (np.array(sec[i:i + 8]) / 10))):.0f}" for i in range(0, len(sec), 8)))
-        if "--save" in sys.argv:
+        if "--save" in sys.argv and make.__name__ in sys.argv:
             from emulsifier.library import add_mix
             add_mix(ROOT / "output", name, x, style, f"{int(n // 60)}:{int(n % 60):02d}",
                     f"MADE BY HAND by Claude, not by the engine.\n{' '.join(make.__doc__.split())}\n"
