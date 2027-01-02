@@ -230,6 +230,26 @@ def slides(a: Song, b: Song, start: int = None) -> list:
     return sorted(found, key=lambda p: -p.score)
 
 
+BLEND = "melodic blend"     # on request only: one song's music rises through a pause in the other's singing
+
+
+def nearest_bar(song: Song, seconds: float) -> int:
+    return min(range(song.bars + 1), key=lambda i: abs(song.bar_time(i) - seconds))
+
+
+def blend(a: Song, b: Song, start: float, meet: float, land: float, end: float, lead: int = 4, tail: int = 4) -> Plan:
+    """A melodic blend at chosen times in seconds: B's `land` arrives on A's `meet`."""
+    a_in, j, b_out = nearest_bar(a, start), nearest_bar(b, land), nearest_bar(b, end)
+    i = nearest_bar(a, meet) - lead
+    bar_a, bar_b = (float(np.median(np.diff(s.beats))) * s.meter for s in (a, b))
+    ratio, stretch = tempo_match(bar_a, bar_b)
+    if a.meter != b.meter or ratio != 1 or abs(stretch) > MAX_STRETCH:
+        raise ValueError("These songs are too far apart in tempo or rhythm for a melodic blend.")
+    if not a_in < i or i + lead + tail > a.bars or j + tail >= b_out:
+        raise ValueError("Those times do not leave room for the transition.")
+    return Plan(BLEND, a_in, i, lead, tail, j, b_out, ratio, stretch, not _keys_agree(a, i, b, j), True)
+
+
 def choose(a: Song, b: Song, versions: int = 1) -> list:
     """The best plans, each clearly different from the ones before it.
 

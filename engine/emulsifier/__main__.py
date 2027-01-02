@@ -11,12 +11,18 @@ import soundfile as sf
 from .analysis import ROOT, Song, analyse
 from .audio import SR
 from .library import add_mix
-from .planner import ECHO, choose, slides
-from .render import render
+from .planner import ECHO, blend, choose, nearest_bar, slides
+from .render import blend_voices, render
 
 
 def clock(seconds: float) -> str:
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+
+
+def seconds(text: str) -> float:
+    """'1:07.5' -> 67.5"""
+    m, _, s = text.rpartition(":")
+    return int(m or 0) * 60 + float(s)
 
 
 def short_title(name: str) -> str:
@@ -58,6 +64,10 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=ROOT / "output")
     ap.add_argument("--slide", action="store_true", help="make one tempo slide instead, for songs far apart in tempo")
     ap.add_argument("--start", help="with --slide: where song A starts, e.g. 1:07 (nearest bar)")
+    ap.add_argument("--blend", nargs=4, metavar=("START", "MEET", "LAND", "END"),
+                    help="make one melodic blend: play A from START, and bring in B's LAND on A's MEET, until B's END")
+    ap.add_argument("--bars", nargs=2, type=int, default=(4, 4), metavar=("BEFORE", "AFTER"),
+                    help="with --blend: length of the blend before and after B lands")
     args = ap.parse_args()
     began = time.time()
     try:
@@ -73,11 +83,17 @@ def main() -> int:
     if args.slide:
         start = None
         if args.start:
-            m, _, s = args.start.rpartition(":")
-            start = min(range(a.bars), key=lambda i: abs(a.bar_time(i) - int(m or 0) * 60 - float(s)))
+            start = nearest_bar(a, seconds(args.start))
         plans = slides(a, b, start)[:1]
         if not plans:
             print("No part of song A has drums strong enough for a tempo slide.", file=sys.stderr)
+            return 1
+    elif args.blend:
+        try:
+            plans = [blend(a, b, *map(seconds, args.blend), *args.bars)]
+            blend_voices(a, b, plans[0])
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
             return 1
     else:
         plans = choose(a, b, args.versions)

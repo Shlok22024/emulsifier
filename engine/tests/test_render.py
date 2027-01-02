@@ -180,3 +180,46 @@ def test_tempo_slide_moves_hits_exactly_and_lands_on_the_beat():
 def test_tempo_slide_is_only_made_on_request():
     a, b = synth.song("a", bpm=140, bars=72), synth.song("b", bpm=105, bars=72, seed=1, drop=0)
     assert pl.slides(a, b) and {p.kind for p in pl.candidates(a, b)} == {pl.ECHO}
+
+
+def test_long_bass_notes_survive_a_tempo_slide():
+    """Cutting a low note in the middle was heard as jitter and static."""
+    from scipy.signal import butter, sosfiltfilt
+    from emulsifier.render import EDGE, _grids, slide_beat
+    a = synth.song("a", bpm=140, bars=72, vocals=((8, 40),))
+    b = synth.song("b", bpm=105, bars=72, seed=1, drop=0, vocals=((4, 60),))
+    src, _, dst = _grids(a, b, pl.slides(a, b)[0])
+    notes, hats = np.zeros_like(a.stems["drums"]), np.zeros_like(a.stems["drums"])
+    rng = np.random.default_rng(0)
+    for lo, hi in zip((a.beats[:-4:4] * SR).astype(int), (a.beats[4::4] * SR).astype(int)):
+        t = np.arange(hi - lo)
+        notes[:, lo:hi] = 0.4 * np.sin(2 * np.pi * 55 * t / SR) * np.minimum(1, t / 200) * np.minimum(1, t[::-1] / 2000)
+    for k in (a.beats[:-1] * SR).astype(int):
+        hats[:, k:k + 1500] = 0.1 * rng.standard_normal(1500) * np.exp(-np.arange(1500) / 300)
+    a.stems["drums"], a.stems["bass"] = notes + hats, np.zeros_like(notes)
+    band = butter(4, [75, 178], "band", fs=SR, output="sos")
+    stray = lambda x: 10 * np.log10((sosfiltfilt(band, x.mean(0)) ** 2).mean() / (x ** 2).mean())
+    out = slide_beat(a, src, dst)[0][:, EDGE:int(dst[28])]
+    assert stray(out) < stray((notes + hats)[:, int(src[0]):int(src[28])]) + 3
+
+
+def test_melodic_blend_never_has_two_singers():
+    from emulsifier.render import _grids, blend_voices
+    a = synth.song("a", bpm=135, bars=72, vocals=((4, 40), (46, 70)))
+    b = synth.song("b", bpm=134, bars=72, seed=1, drop=12, vocals=((14, 60),))
+    p = pl.blend(a, b, a.bar_time(4), a.bar_time(43), b.bar_time(12), b.bar_time(50), 4, 3)
+    stop, enter = blend_voices(a, b, p)
+    assert p.a_exit + p.lead == 43 and p.b_land == 12
+    assert stop == pytest.approx(1, abs=0.1) and stop <= enter <= 6.05     # A ends at bar 40, B sings at 14
+    mix = render(a, b, p)
+    assert np.abs(mix.audio).max() <= CEILING + 1e-4
+    with pytest.raises(ValueError):         # A sings straight through here
+        blend_voices(a, b, pl.blend(a, b, a.bar_time(4), a.bar_time(30), b.bar_time(12), b.bar_time(50), 4, 3))
+
+
+def test_bass_lines_swap_in_a_blend():
+    plan = pl.Plan(pl.BLEND, 0, 20, 4, 4, 12, 50, notes_clash=True)
+    gain_a, gain_b = _automation(plan, 1.0, 4.0)
+    for t in np.linspace(0, 8, 400):
+        both = [np.interp(t, *zip(*g["bass"])) for g in (gain_a, gain_b)]
+        assert min(both) < 0.55
