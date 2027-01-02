@@ -26,7 +26,7 @@ Each version uses a different one where possible, best first.
 | **Gradual handover** | A's vocals carry on over its own drums and bass while the tempo moves to B's, and stop at the end of a line. B's riff lands on A's drums, then B's drums take over | Approved in both directions, round 3 |
 | **Echo out** | A's last beat echoes away, B starts on its beat | Effect approved. B keeps the notes that lead into its riff, without drums. Approved |
 | **Tempo slide** | A's singer finishes a line, then its beat slows down or speeds up into B's tempo, and B starts whole on its first beat. Only with `--slide` | On trial. First try: landing good, bass distorted. Bass rebuilt, waiting for Shlok |
-| **Melodic blend** | For songs led by voice and melody. A's singer finishes, B's music rises through the pause, basses swap, and B's singer enters only after A's has stopped. Only with `--blend` at chosen times | On trial, waiting for Shlok |
+| **Melodic blend** | For songs led by voice and melody. A's singer finishes, B's music rises through the pause, basses swap, and B's singer enters only after A's has stopped. Only with `--blend` at chosen times | Approved in both directions, 2027-01-01. The engine cannot choose the times itself yet |
 
 Vocals alone over the other song's beat (round 1) was dropped: it sounded abrupt or dull.
 
@@ -66,7 +66,8 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 
 ### Next: more song pairs
 - [x] Niggas In Paris x The Real Slim Shady: two echo outs approved 2027-01-01 (140 and 104.5 BPM are too far apart to blend). A tempo slide is on trial.
-- [x] Khair Mangda and Chunar, both directions, two melodic blends each. Waiting for his verdict.
+- [x] Khair Mangda and Chunar, both directions, two melodic blends each. All four approved 2027-01-01, with blend points picked by hand.
+- [ ] The engine finds melodic blend points itself and offers the style without being asked.
 - [ ] Shlok adds songs and names combinations as `Song A -> Song B`.
 - [ ] Two mixes per combination, in different styles, best first. Where possible one starts song A from its beginning and the other partway in.
 - [ ] Batches of 4-5 combinations. Fix what he finds before the next batch.
