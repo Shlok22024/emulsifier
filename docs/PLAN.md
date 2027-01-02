@@ -84,7 +84,8 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
   - Echo out repeats A's last beat, whatever is sung on it, and B starts at its own tempo at once.
   - Tuning differences are measured but never corrected, they only rule styles out. Shared riffs are not looked for.
   - Rules were tuned on the same songs they were tested on. Lessons from film music are only used for film music.
-- [ ] Agree on a plan for these causes before changing anything. Idea from Shlok: start song B at A's tempo and ease it back to its own. Note: whether song A needs its beginning is still not decided by the engine (D-016).
+- [x] Direction agreed on 2027-01-02: a judge model and a mixer model that learn, see [LEARNING.md](LEARNING.md).
+- [ ] Shlok approves stage 1. Idea kept for the mixer: start song B at A's tempo and ease it back to its own.
 - [ ] Shlok adds songs and names combinations as `Song A -> Song B`.
 - [ ] Two mixes per combination, in different styles, best first. Where possible one starts song A from its beginning and the other partway in.
 - [ ] Batches of 4-5 combinations. Fix what he finds before the next batch.
