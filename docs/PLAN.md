@@ -73,7 +73,8 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - [x] The engine finds melodic blend points itself and offers the style without being asked.
 - [x] Shlok's next combination, with no times or styles chosen by Claude: In The Pool and Mia & Sebastian's Theme, 2027-01-01. **Failed, all four rejected.** Without singers or drums the engine fell back to echo out, and it compared neither notes nor phrase endings.
 - [x] Music without singers or drums: four hand-made blends approved 2027-01-01, then turned into engine rules (`score.py`, `cinematic.py`). Given only the two songs, the engine finds all four approved handovers itself.
-- [ ] Blind test on two unseen soundtracks: Hedwig's Theme and the Imperial March. No tuning beforehand.
+- [x] Blind test on two unseen soundtracks: Hedwig's Theme and the Imperial March, 2027-01-01. **Failed.** One direction refused, the other rejected: the handover sat in the near-silent middle of the March, and matching loudness pulled a full orchestra down to it. The engine can only leave on a resting chord, which busy orchestral music rarely has.
+- [ ] Four hand-made orchestral blends (`experiments/orchestral_blends.py`) await Shlok's verdict. Only what they approve becomes engine rules.
 - [ ] Shlok adds songs and names combinations as `Song A -> Song B`.
 - [ ] Two mixes per combination, in different styles, best first. Where possible one starts song A from its beginning and the other partway in.
 - [ ] Batches of 4-5 combinations. Fix what he finds before the next batch.
