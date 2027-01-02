@@ -23,11 +23,12 @@ def test_half_and_double_time():
 
 
 def test_close_pair_offers_every_style(a, b):
-    assert {p.kind for p in pl.choose(a, b, 3)} == {pl.HANDOVER, pl.BRIDGE, pl.ECHO}
+    assert {p.kind for p in pl.choose(a, b, 4)} == {pl.HANDOVER, pl.BRIDGE, pl.ECHO, pl.BLEND}
 
 
 def test_b_lands_on_its_beat_drop(a, b):
-    assert all(p.b_land == 8 for p in pl.choose(a, b, 3) if p.kind != pl.ECHO)
+    assert all(p.b_land == (16 if p.kind == pl.BLEND else 8)      # a blend may arrive with the singer instead
+               for p in pl.choose(a, b, 4) if p.kind != pl.ECHO)
 
 
 @pytest.mark.parametrize("other", [dict(bpm=88), dict(bpm=120, meter=3)])
@@ -77,3 +78,7 @@ def test_two_versions_start_a_differently(a, b):
     first, second = pl.choose(a, b, 2)
     assert sorted([first.a_in == 0, second.a_in == 0]) == [False, True]
     assert all(p.a_in == 0 or a.bar_time(p.a_in) >= a.duration / 8 for p in (first, second))
+
+
+def test_beat_driven_songs_do_not_get_a_melodic_blend_first(a, b):
+    assert pl.choose(a, b, 1)[0].kind != pl.BLEND

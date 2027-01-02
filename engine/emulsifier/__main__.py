@@ -62,6 +62,7 @@ def main() -> int:
     ap.add_argument("song_b", type=Path)
     ap.add_argument("--versions", type=int, default=1, help="how many different transitions to make")
     ap.add_argument("--out", type=Path, default=ROOT / "output")
+    ap.add_argument("--can-cut", action="store_true", help="song A does not need its beginning")
     ap.add_argument("--slide", action="store_true", help="make one tempo slide instead, for songs far apart in tempo")
     ap.add_argument("--start", help="with --slide: where song A starts, e.g. 1:07 (nearest bar)")
     ap.add_argument("--blend", nargs=4, metavar=("START", "MEET", "LAND", "END"),
@@ -96,7 +97,7 @@ def main() -> int:
             print(f"Error: {e}", file=sys.stderr)
             return 1
     else:
-        plans = choose(a, b, args.versions)
+        plans = choose(a, b, args.versions, args.can_cut)
     for plan in plans:
         mix = render(a, b, plan)
         text = report(a, b, plan, mix)

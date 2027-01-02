@@ -230,7 +230,7 @@ def slides(a: Song, b: Song, start: int = None) -> list:
     return sorted(found, key=lambda p: -p.score)
 
 
-BLEND = "melodic blend"     # on request only: one song's music rises through a pause in the other's singing
+BLEND = "melodic blend"     # see blend.py: one song's music rises through a pause in the other's singing
 
 
 def nearest_bar(song: Song, seconds: float) -> int:
@@ -250,25 +250,33 @@ def blend(a: Song, b: Song, start: float, meet: float, land: float, end: float, 
     return Plan(BLEND, a_in, i, lead, tail, j, b_out, ratio, stretch, not _keys_agree(a, i, b, j), True)
 
 
-def choose(a: Song, b: Song, versions: int = 1) -> list:
+def choose(a: Song, b: Song, versions: int = 1, can_cut: bool = False) -> list:
     """The best plans, each clearly different from the ones before it.
 
     Of the first two, one starts A from its beginning and the other well into the song.
+    With `can_cut`, A is known not to need its beginning, so every version starts well into it.
     """
+    from .blend import blends       # it builds on this module
+
     def rank(top=None):
-        return sorted(candidates(a, b, top), key=lambda p: -p.score)
+        return sorted(candidates(a, b, top) + blends(a, b, top), key=lambda p: -p.score)
+
+    def differs(p, q, new_kind_only):
+        if p.kind == q.kind == BLEND:       # the same style, but arriving at another part of B
+            return abs(p.b_land - q.b_land) >= 8
+        return p.kind != q.kind or (not new_kind_only and
+                                    abs(p.a_exit - q.a_exit) + abs(p.b_land - q.b_land) >= 8)
 
     def add(ranked, count, new_kind_only):
         for p in ranked:
             if len(picked) >= count:
                 return
-            if all(p.kind != q.kind or (not new_kind_only and
-                   abs(p.a_exit - q.a_exit) + abs(p.b_land - q.b_land) >= 8) for q in picked):
+            if all(differs(p, q, new_kind_only) for q in picked):
                 picked.append(p)
 
     picked = []
-    ranked = rank()
-    if versions > 1:
+    ranked = rank(False if can_cut else None)
+    if versions > 1 and not can_cut:
         starts = {top: rank(top) for top in (True, False)}
         add(sorted(starts[True] + starts[False], key=lambda p: -p.score), 1, True)
         other = starts[picked[0].a_in != 0] if picked else []

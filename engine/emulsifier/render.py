@@ -252,13 +252,13 @@ def _pauses(song: Song, first: int, last: int, shortest=0.18):
     return [(at(s), at(e)) for s, e in zip(edges[::2], edges[1::2]) if e - s >= shortest / 0.02]
 
 
-def blend_voices(a: Song, b: Song, p: Plan):
+def blend_voices(a: Song, b: Song, p: Plan, pauses=_pauses):
     """When A's singer stops and B's may start, in output bars. Both on a pause, never together."""
-    done = [s for s, e in _pauses(a, p.a_exit, p.a_exit + p.lead + p.tail) if e - s >= 1 and s <= p.lead + 1]
+    done = [s for s, e in pauses(a, p.a_exit, p.a_exit + p.lead + p.tail) if e - s >= 1 and s <= p.lead + 1]
     if not done:
         raise ValueError("Song A's singer does not pause there. Pick another moment for the blend.")
     stop = done[0]
-    free = [(s, e) for s, e in _pauses(b, p.b_land - p.lead, p.b_land + 8) if e > stop + 0.02]
+    free = [(s, e) for s, e in pauses(b, p.b_land - p.lead, p.b_land + 8) if e > stop + 0.02]
     # B's singer may enter in any pause after A's has stopped. Take the one that leads into the landing.
     enter = [max(s, stop) + (e - max(s, stop)) * 0.5 for s, e in free]
     before = [t for t in enter if t <= p.lead + 0.05]

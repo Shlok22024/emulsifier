@@ -26,7 +26,7 @@ Each version uses a different one where possible, best first.
 | **Gradual handover** | A's vocals carry on over its own drums and bass while the tempo moves to B's, and stop at the end of a line. B's riff lands on A's drums, then B's drums take over | Approved in both directions, round 3 |
 | **Echo out** | A's last beat echoes away, B starts on its beat | Effect approved. B keeps the notes that lead into its riff, without drums. Approved |
 | **Tempo slide** | A's singer finishes a line, then its beat slows down or speeds up into B's tempo, and B starts whole on its first beat. Only with `--slide` | On trial. First try: landing good, bass distorted. Bass rebuilt, waiting for Shlok |
-| **Melodic blend** | For songs led by voice and melody. A's singer finishes, B's music rises through the pause, basses swap, and B's singer enters only after A's has stopped. Only with `--blend` at chosen times | Approved in both directions, 2027-01-01. The engine cannot choose the times itself yet |
+| **Melodic blend** | For songs led by voice and melody. A's singer finishes, B's music rises through the pause, basses swap, and B's singer enters only after A's has stopped. The engine finds the place itself (`blend.py`) | Approved in both directions, 2027-01-01, with places picked by hand. The engine's own picks await his verdict |
 
 Vocals alone over the other song's beat (round 1) was dropped: it sounded abrupt or dull.
 
@@ -43,6 +43,8 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - **Beat grid:** the whole song is counted at one tempo, a missed first beat is added back, and bar lines follow the song's sections when the beat finder is divided. If a song was made to a fixed click and the count slips, the click is used instead.
 - **Peaks:** loud, sung, repeated sections, plus the 8 bars after a clear bass drop. Hearing a second peak is worth extra.
 - **Two versions:** one starts A from its beginning, the other well into the song (past the first eighth, wherever sounds good, not necessarily the middle).
+- **Melodic blend:** starts where A's singer rests for a bar or more, and arrives where B's band lands or its singer enters. At least a bar of music between the singers, a beat from either song under the landing, and never more than 4.5 dB thinner than the songs. Song A starts with a little music before a line. Song B never stops just before its big moment.
+- **Song starts:** `--can-cut` says that A does not need its beginning.
 - **Echo:** if A's singer has just begun a new line, that line is left out. A must leave on a loud beat, so there is something to echo. If B's riff starts just before the bar, those notes come in without drums.
 - **Output:** 44.1 kHz stereo, 24-bit FLAC, no clipping.
 
@@ -67,7 +69,8 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 ### Next: more song pairs
 - [x] Niggas In Paris x The Real Slim Shady: two echo outs approved 2027-01-01 (140 and 104.5 BPM are too far apart to blend). A tempo slide is on trial.
 - [x] Khair Mangda and Chunar, both directions, two melodic blends each. All four approved 2027-01-01, with blend points picked by hand.
-- [ ] The engine finds melodic blend points itself and offers the style without being asked.
+- [x] The engine finds melodic blend points itself and offers the style without being asked.
+- [ ] Shlok's next combination, with no times or styles chosen by Claude: the real test.
 - [ ] Shlok adds songs and names combinations as `Song A -> Song B`.
 - [ ] Two mixes per combination, in different styles, best first. Where possible one starts song A from its beginning and the other partway in.
 - [ ] Batches of 4-5 combinations. Fix what he finds before the next batch.
