@@ -203,6 +203,34 @@ def build_bars(beats: np.ndarray, downbeat_times: np.ndarray):
     return np.where(place == 0)[0], meter
 
 
+def click_grid(beats: np.ndarray, raw: np.ndarray, duration: float, down=()) -> np.ndarray:
+    """If the song was made to a fixed click, use the click wherever the tracker lost count.
+
+    Only for songs whose grid is clearly uneven or misses the marked downbeats, and only if one
+    constant tempo explains the beats.
+    """
+    steps = np.diff(beats)
+    step = np.median(steps)
+    down = np.asarray(down, float)
+    astray = (np.abs(down[:, None] - beats[None]).min(1) > 0.2 * step).mean() if len(down) else 0
+    if (np.abs(steps / step - 1) > 0.08).mean() < 0.05 and astray < 0.15:
+        return beats
+    raw = np.concatenate([raw, np.repeat(down, 4)])     # downbeats settle which half of the beat is the beat
+
+    def fit(period):
+        turn = np.exp(2j * np.pi * raw / period)
+        return abs(turn.mean()), np.angle(turn.mean()) / (2 * np.pi) % 1 * period
+
+    # Fine enough that the far end of the song moves by less than 5 ms between tries.
+    tries = np.arange(step * 0.985, step * 1.015, 0.005 * step / duration)
+    period = max(tries, key=lambda q: fit(q)[0])
+    offset = fit(period)[1]
+    miss = np.abs((raw - offset + period / 2) % period - period / 2)
+    if (miss < 0.045).mean() < 0.75:
+        return beats
+    return np.arange(offset, duration - 0.01, period)
+
+
 def recover_start(beats: np.ndarray, mix: np.ndarray) -> np.ndarray:
     """Add beats the tracker missed at the very start, if the music is already playing there."""
     step = float(np.median(np.diff(beats[:17])))
@@ -424,7 +452,8 @@ def analyse(path) -> Song:
                  **{n: np.clip(s * 16384, -32768, 32767).astype(np.int16) for n, s in stems.items()})
     if len(raw) < 32:
         raise ValueError(f"No steady beat found in {path.name}.")
-    beats = recover_start(smooth_grid(steady_tempo(fill_gaps(raw))), mix)
+    beats = click_grid(steady_tempo(fill_gaps(raw)), raw, mix.shape[1] / SR, down)
+    beats = recover_start(smooth_grid(beats), mix)
     beats = align_to_drums(beats, stems["drums"])
     downbeats, meter = build_bars(beats, down)
     if len(down) >= 2:

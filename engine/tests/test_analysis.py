@@ -103,3 +103,22 @@ def test_sections_settle_a_divided_tracker():
     divided = np.sort(np.concatenate([beats[2::4], beats[:120:4]]))
     assert an.settle_downbeat(beats, wrong, 4, divided, parts)[0] == 0
     assert an.settle_downbeat(beats, wrong, 4, beats[2::4], parts)[0] == 2     # tracker certain: keep
+
+
+def test_lost_count_is_replaced_by_the_click():
+    step = 60 / 135
+    click = 0.38 + np.arange(560) * step
+    rough = np.round(click / 0.02) * 0.02                       # the tracker works in 20 ms steps
+    lost = np.concatenate([rough[:200], click[200] + np.arange(60) * step * 1.5, rough[290:]])
+    grid = an.click_grid(an.steady_tempo(an.fill_gaps(lost)), lost, click[-1] + 0.3)
+    assert np.abs(grid[:, None] - click[None]).min(1).max() < 0.012
+    live = np.cumsum(0.44 + 0.02 * np.sin(np.arange(400) / 30)) # a band drifting: leave it alone
+    assert np.array_equal(an.click_grid(live, live, live[-1]), live)
+
+
+def test_a_grid_that_slips_half_a_beat_is_put_back():
+    step = 60 / 135
+    click = 0.2 + np.arange(600) * step
+    slipped = np.concatenate([click[:192] + step / 2, click[193:]])     # as found in a real song
+    grid = an.click_grid(slipped, slipped, click[-1] + 0.3, down=click[::6])
+    assert np.abs(click[:, None] - grid[None]).min(1).max() < 0.03
