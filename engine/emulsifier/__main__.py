@@ -10,9 +10,9 @@ import soundfile as sf
 
 from .analysis import ROOT, Song, analyse
 from .audio import SR
-from .cinematic import GOOD_MATCH, Scene
+from .cinematic import Scene
 from .library import add_mix
-from .planner import ECHO, blend, choose, nearest_bar, slides
+from .planner import ECHO, Found, blend, nearest_bar, search, slides
 from .render import blend_voices, render
 
 
@@ -50,8 +50,8 @@ def scene_report(a: Song, b: Song, p: Scene, mix) -> str:
              f"{short_title(b.name)}: enters at {clock(p.entry)}, plays until {clock(p.end)}", "",
              f"Transition: {p.kind}{' after a small figure' if p.figure else ''}, at {clock(mix.start)}-{clock(mix.end)}",
              f"Mix length: {clock(mix.audio.shape[1] / SR)}", f"Notes in common: {p.match * 100:.0f}%"]
-    if p.match < GOOD_MATCH:
-        lines.append("Warning: no good meeting point was found. These songs may not suit each other.")
+    if p.loose:
+        lines.append("Note: found with looser limits, so the notes agree less than usual.")
     return "\n".join(lines + [f"Engine rating: {p.score:.2f}", ""])
 
 
@@ -67,6 +67,14 @@ def report(a: Song, b: Song, p, mix) -> str:
     if p.kind != ECHO:
         lines += [f"Tempo change: {p.stretch * 100:+.1f}%", f"Notes would clash: {'yes' if p.notes_clash else 'no'}"]
     return "\n".join(lines + [f"Engine rating: {p.score:.2f}", ""])
+
+
+def no_match(a: Song, b: Song, found: Found) -> str:
+    """What the user is told as the very last resort."""
+    names = short_title(a.name), short_title(b.name)
+    text = (f"No suitable transition exists from {names[0]} to {names[1]}: after searching both songs completely, "
+            f"no two places share enough notes ({found.plans[0].match * 100:.0f}% at best). This is the closest attempt.")
+    return text + (f" {names[1]} into {names[0]} does work, so try the other order." if found.other_way else "")
 
 
 def main() -> int:
@@ -93,6 +101,7 @@ def main() -> int:
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
+    warning = ""
     base = f"{short_title(a.name)} x {short_title(b.name)}"
     if args.slide:
         start = None
@@ -110,13 +119,16 @@ def main() -> int:
             print(f"Error: {e}", file=sys.stderr)
             return 1
     else:
-        plans = choose(a, b, args.versions, args.can_cut)
-    if not plans:
-        print("No good meeting point was found between these songs.", file=sys.stderr)
-        return 1
+        found = search(a, b, args.versions, args.can_cut)
+        plans = found.plans
+        if not found.sure:
+            warning = no_match(a, b, found)
+            print(f"\n{warning}")
     for plan in plans:
         mix = render(a, b, plan)
         text = report(a, b, plan, mix)
+        if warning:
+            text = f"{warning}\n\n{text}"
         target = add_mix(args.out, base, mix.audio, plan.kind, clock(mix.audio.shape[1] / SR), text)
         print(f"\n{target}\n{text}")
     print(f"Done in {time.time() - began:.0f} s")

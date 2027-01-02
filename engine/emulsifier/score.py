@@ -10,6 +10,7 @@ import numpy as np
 from .analysis import STEMS, Song
 from .audio import SR
 
+BASS_STEP = 0.25           # seconds between measurements of the bass
 HOP = 441                   # 10 ms between measurements
 PITCHES = np.arange(36, 97)
 
@@ -58,6 +59,24 @@ class Entry:
 
 
 @dataclass
+class Hit:
+    """A great stroke after which the music falls away."""
+    time: float
+    fall: float             # dB
+    loud: float             # dB against the song's average
+
+
+@dataclass
+class Build:
+    """A build-up: one low note stands for some seconds, then moves as something big lands."""
+    time: float
+    lands: float
+    rise: float             # dB by which the landing is louder
+    new: float              # 0..2, how much the bass changes as it begins
+    loud: float
+
+
+@dataclass
 class Score:
     song: Song
     level: np.ndarray = None            # dB against the song's average, every 10 ms
@@ -68,6 +87,10 @@ class Score:
     gaps: list = field(default_factory=list)        # (fades from, next note): near silence in the recording
     pauses: list = field(default_factory=list)      # the same, but also short or shallow ones
     swells: list = field(default_factory=list)      # (start, end) of the big moments
+    hits: list = field(default_factory=list)
+    builds: list = field(default_factory=list)
+    low: np.ndarray = None              # 12 pitch classes of the bass, every BASS_STEP
+    over: float = 0.0                   # the last sound has died away
 
     def at(self, t):
         return int(np.clip(round(t * SR / HOP), 0, len(self.level) - 1))
@@ -79,6 +102,12 @@ class Score:
     def harmony(self, t0, t1):
         c = np.sqrt(np.maximum(0, self.chroma[:, self.at(t1)] - self.chroma[:, self.at(t0)]))
         return c / (np.linalg.norm(c) + 1e-12)
+
+
+    def bass(self, t0, t1):
+        i = int(np.clip(round(t0 / BASS_STEP), 0, len(self.low) - 1))
+        v = self.low[i:max(i + 1, int(round(t1 / BASS_STEP)))].mean(0)
+        return v / (np.linalg.norm(v) + 1e-9)
 
 
 def listen(song: Song) -> Score:
@@ -135,7 +164,75 @@ def _listen(song: Song) -> Score:
     _find_swells(s)
     _find_entries(s)
     _find_endings(s)
+    _find_bass(s)
+    _find_hits(s)
+    _find_builds(s)
+    s.over = song.duration
+    if s.gaps and song.duration - s.gaps[-1][1] < 3:        # only noise follows
+        s.over = min(song.duration, s.gaps[-1][0] + 1)
     return s
+
+
+def _find_bass(s: Score):
+    x = s.song.mix.mean(0)
+    size, length = int(.6 * SR), 32768
+    hz = np.fft.rfftfreq(length, 1 / SR)
+    pitch = 69 + 12 * np.log2(np.maximum(hz, 1) / 440) - s.song.tuning
+    low = np.arange(36, 60)
+    bank = np.stack([np.abs(pitch - p) < .4 for p in low]).astype(np.float32)
+    used = np.flatnonzero(bank.sum(0))
+    bank = bank[:, used]
+    window = np.hanning(size)
+    rows = []
+    for t in np.arange(0, s.song.duration - .6, BASS_STEP):
+        i = int(t * SR)
+        p = bank @ (np.abs(np.fft.rfft(x[i:i + size] * window, length)[used]) ** 2)
+        v = np.sqrt(p[:12] + p[12:])
+        rows.append(v / (np.linalg.norm(v) + 1e-9))
+    s.low = np.array(rows)
+
+
+def _find_hits(s: Score):
+    end = s.song.duration
+    for t, strength in s.notes:
+        if strength < 1 or t < 40 or t > end - .5:
+            continue
+        loud = s.loudness(t, t + .35)
+        fall = loud - s.loudness(t + .6, min(t + 1.6, end - .02))
+        if loud < 1 or fall < 7:
+            continue
+        hit = Hit(float(t), fall, loud)
+        if s.hits and t - s.hits[-1].time < 1.5:
+            if fall > s.hits[-1].fall:
+                s.hits[-1] = hit
+        else:
+            s.hits.append(hit)
+
+
+def _shape(v):
+    """Without the floor that all bass notes share, so that two different notes do not look alike."""
+    v = v - v.mean(-1, keepdims=True)
+    return v / (np.linalg.norm(v, axis=-1, keepdims=True) + 1e-9)
+
+
+def _find_builds(s: Score):
+    shapes = _shape(s.low)
+    for t, strength in s.notes:
+        if strength < 1.1 or not 1 < t < s.song.duration - 45:
+            continue
+        i = int(round((t + .05) / BASS_STEP))
+        root = _shape(s.bass(t + .05, t + 1.3))
+        # Drum rolls blur the bass for a moment, so it is followed over more than a second.
+        moved = np.flatnonzero(np.convolve(shapes[i:i + 36] @ root, np.ones(5) / 5, "valid") < .5)
+        new = 1 - float(_shape(s.bass(t - .9, t - .5)) @ root)
+        if new < .5 or not len(moved) or not 1.75 <= moved[0] * BASS_STEP <= 7.5:
+            continue
+        stands = moved[0] * BASS_STEP
+        landings = [(s.loudness(u, u + 4) - s.loudness(t, u - .1), u) for u, q in s.notes
+                    if q > 1 and t + stands + .3 < u < t + stands + 3.1]
+        if landings and max(landings)[0] > -1:
+            rise, lands = max(landings)
+            s.builds.append(Build(float(t), float(lands), rise, new, s.loudness(t, t + 3)))
 
 
 def _find_gaps(s: Score):

@@ -250,6 +250,25 @@ def blend(a: Song, b: Song, start: float, meet: float, land: float, end: float, 
     return Plan(BLEND, a_in, i, lead, tail, j, b_out, ratio, stretch, not _keys_agree(a, i, b, j), True)
 
 
+@dataclass
+class Found:
+    plans: list
+    sure: bool = True           # False: nothing suitable exists, `plans` holds the closest attempt
+    other_way: bool = False     # only with sure=False: B into A does work
+
+
+def search(a: Song, b: Song, versions: int = 1, can_cut: bool = False) -> Found:
+    """Never gives up early (D-025). Every style is searched through both songs, then again with looser limits.
+    Only if nothing passes is the other order tried and the closest attempt returned, marked as not suitable."""
+    if plans := choose(a, b, versions, can_cut):
+        return Found(plans)
+    from .cinematic import LOOSE_MATCH, attempt
+    closest = attempt(a, b)
+    if closest.match >= LOOSE_MATCH:        # the notes do agree, only the phrasing is not ideal
+        return Found([closest])
+    return Found([closest], False, bool(choose(b, a, 1, True)))
+
+
 def choose(a: Song, b: Song, versions: int = 1, can_cut: bool = False) -> list:
     """The best plans, each clearly different from the ones before it.
 

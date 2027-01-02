@@ -4,7 +4,7 @@ import pytest
 import synth
 from emulsifier.analysis import ROOT, analyse, ruled
 from emulsifier.audio import SR
-from emulsifier.cinematic import ANSWER, RESOLVE, RISE, Scene, choose_scenes
+from emulsifier.cinematic import ANSWER, BUILD, RESOLVE, RISE, SWELL, Scene, choose_scenes
 from emulsifier.planner import choose
 from emulsifier.render import render
 from emulsifier.score import is_cinematic, listen
@@ -116,3 +116,73 @@ def test_engine_finds_the_handovers_shlok_approved():
     first, second = choose(mia, pool, 2)
     assert first.kind == RISE and abs(first.chord - 81.5) < .5 and abs(first.entry - 94) < 1
     assert second.kind == RESOLVE and abs(second.chord - 85.37) < .1 and abs(second.entry - 124.25) < .1
+
+
+HEDWIG, MARCH = (next((ROOT / "songs").glob(p), None) for p in ("*Hedwig*", "*Imperial March*"))
+
+
+@pytest.mark.skipif(not (HEDWIG and MARCH), reason="needs the songs, which are not in the repository")
+def test_engine_finds_the_orchestral_handovers_shlok_approved():
+    """Given only the two songs, no times. The engine once refused the first pair. Approved by ear on 2027-01-01."""
+    hedwig, march = analyse(HEDWIG), analyse(MARCH)
+    p = choose(hedwig, march, 1, can_cut=True)[0]
+    assert p.kind == BUILD and abs(p.chord - 287.28) < .3 and abs(p.entry - 102.16) < .3
+    first, second = choose(march, hedwig, 2, can_cut=True)
+    assert first.kind == BUILD and abs(first.chord - 180.26) < .3 and abs(first.entry - 186.65) < .3
+    assert second.kind == SWELL and abs(second.chord - 76.19) < .3 and abs(second.entry - 139.5) < .5
+    # The high E flat bell struck before Hedwig's entrance must be gone; the A minor chord stays.
+    m = render(march, hedwig, second)
+    i = int((m.start + .05) * SR)
+    x = m.layers["b"][:, i:i + 13230].mean(0)
+    size = np.abs(np.fft.rfft(x * np.hanning(len(x)), 32768))
+    hz = np.fft.rfftfreq(32768, 1 / SR)
+    near = lambda f: size[np.abs(hz - f) < f * .02].max()
+    assert near(1248) < near(1322) / 3
+
+
+def stroke_pair(root):
+    """A: calm, a climax that ends on a great stroke. B: calm, one standing low note, then its theme."""
+    other = [n + root for n in (45, 57, 60, 64)]
+    a = piano(phrases(0, 30, .3, (AM, F)) + phrases(30, 69.5, 1, (AM, F, E7), .25) + [(70, 4, AM, .35), (72, .2, AM, 1)], 75, (), "a")
+    b = piano(phrases(0, 40, .3, (F, E7)) + [(t, 1, other, .5) for t in np.arange(40, 45, .5)]
+              + phrases(45, 110, 1.6, ([n + root for n in F], [n + root for n in E7]), .25), 112, (), "b", 1)
+    return a, b
+
+
+def test_great_stroke_is_held_until_the_build_up_is_there():
+    a, b = stroke_pair(0)
+    assert any(abs(h.time - 70) < .1 for h in listen(a).hits)
+    p = Scene(BUILD, 0.0, 70.0, 70.3, 40.0, 110.0, 1.2, .9, lands=45.0)
+    m = render(a, b, p)
+    db = lambda t0, t1: 10 * np.log10((m.audio[:, int(t0 * SR):int(t1 * SR)] ** 2).mean() + 1e-12)
+    assert np.isfinite(m.audio).all() and abs(m.start - 71.2) < .1
+    after = db(m.start, m.start + 3)
+    assert min(db(t, t + .2) for t in np.arange(70, m.start, .2)) > after - 8        # no dip before B
+
+
+def test_refusing_is_the_last_resort(pair, monkeypatch):
+    from emulsifier import cinematic, planner
+    a, b = pair
+    asked = []
+    real = cinematic.scenes
+    monkeypatch.setattr(cinematic, "scenes", lambda x, y, top=None, relaxed=False, can_cut=False:
+                        asked.append(relaxed) or real(x, y, top, relaxed, can_cut))
+    assert planner.search(a, b).sure                                # two songs that fit are never refused
+    monkeypatch.setattr(cinematic, "scenes", lambda x, y, top=None, relaxed=False, can_cut=False:
+                        asked.append(relaxed) or [])
+    asked.clear()
+    found = planner.search(a, b)                                    # the notes agree, so still no refusal
+    assert found.sure and found.plans and asked[0] is False and True in asked
+    monkeypatch.setattr(cinematic, "LOOSE_MATCH", 1.1)
+    found = planner.search(a, b)                                    # nothing at all fits: say so, but offer something
+    assert not found.sure and len(found.plans) == 1
+    assert np.isfinite(render(a, b, found.plans[0]).audio).all()
+
+
+def test_song_at_full_strength_throughout_can_be_entered(pair):
+    """Its one big moment is the whole song, so waiting for a complete one would refuse every entrance."""
+    loud = piano(phrases(0, 165, 1, (AM, F, E7), .25), 168, [(69.2, 70)], "loud", 2)
+    swells = listen(loud).swells
+    assert len(swells) == 1 and swells[0][1] - swells[0][0] > 120
+    found = choose(pair[0], loud, 1)
+    assert found and abs(found[0].entry - 70) < .2
