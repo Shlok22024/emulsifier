@@ -76,7 +76,15 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - [x] Blind test on two unseen soundtracks: Hedwig's Theme and the Imperial March, 2027-01-01. **Failed.** One direction refused, the other rejected: the handover sat in the near-silent middle of the March, and matching loudness pulled a full orchestra down to it. The engine can only leave on a resting chord, which busy orchestral music rarely has.
 - [x] Four hand-made orchestral blends (`experiments/orchestral_blends.py`) judged 2027-01-01. Rejected: cutting a loud tense chord into a loud opening. 6/10: quiet to quiet. Good: quiet rest answered by a soft theme before its swell, and a final hit ringing into a rising build-up; both repaired and approved on the second try. A new Hedwig x March handover (V3: the great last C chord rings into the March's build-up) was approved too. Learned: remove leftover tails of notes from before a cut, and hold the last chord at the incoming loudness until the new song is there. Only what Shlok approves becomes engine rules.
 - [x] Engine taught on 2027-01-01. Given only the two songs, it finds all three approved orchestral handovers, and the approved In The Pool and Mia mixes come out identical to before. All 90 ordered pairs of the 10 songs get a transition. Only the approved pairs have been judged by ear.
-- [ ] Next test: new songs with singing and drums, chosen by Shlok. Note: whether song A needs its beginning is still not decided by the engine (D-016).
+- [x] Test on six unseen songs with singing and drums, 2027-01-01. **Failed: 2 of 12 approved.** Both are gradual handovers between two Michael Jackson songs 4% apart in tempo. All 10 echo outs were rejected.
+  - Songs more than 8% apart in tempo (`MAX_STRETCH`) can only get an echo out. This forced 8 of the 12.
+  - Version 2 must be another style than version 1, even if it is worse. This caused the other 2 echo outs.
+  - Echo out counts as a success, has no penalty for a tempo jump, and no mix needs a minimum quality. So the fail-safe never sees a bad pair.
+  - Echo out never checks whether song B is in the middle of a word (`_mid_line` is only used on A). Billie Jean entered inside "queen".
+  - Echo out repeats A's last beat, whatever is sung on it, and B starts at its own tempo at once.
+  - Tuning differences are measured but never corrected, they only rule styles out. Shared riffs are not looked for.
+  - Rules were tuned on the same songs they were tested on. Lessons from film music are only used for film music.
+- [ ] Agree on a plan for these causes before changing anything. Idea from Shlok: start song B at A's tempo and ease it back to its own. Note: whether song A needs its beginning is still not decided by the engine (D-016).
 - [ ] Shlok adds songs and names combinations as `Song A -> Song B`.
 - [ ] Two mixes per combination, in different styles, best first. Where possible one starts song A from its beginning and the other partway in.
 - [ ] Batches of 4-5 combinations. Fix what he finds before the next batch.
