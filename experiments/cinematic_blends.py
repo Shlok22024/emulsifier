@@ -56,8 +56,8 @@ def lay(parts):
     return out
 
 
-def with_ring(at, y, seconds, db):
-    wet, k = ring(y, seconds, db)
+def with_ring(at, y, seconds, db, take=1.2):
+    wet, k = ring(y, seconds, db, take)
     return [(at, y), (at + (y.shape[1] - k) / SR, wet)]
 
 
@@ -84,16 +84,20 @@ def chain(at, pieces):
 
 
 def pool_mia_shared_notes(p, m):
-    """In The Pool's loud part ends on a held chord and only its repeating G# is left. That fades away within
-    seconds while Mia's theme, which also uses the G#, rises out of it. Only one song leads at any time."""
+    """In The Pool's swell dies away into a three-note figure. The figure is heard once, lands on its G# and that
+    note is held. Mia's theme, which also uses the G#, enters in time with the figure's pulse."""
+    pulse = .297                    # seconds between the figure's notes
+    home = P_PEDAL + 3 * pulse      # where the figure would start again
     up = [(0, 4), (55, 4), (63, 2)]
-    t = P_PEDAL
-    parts, pedal_at, end = chain(0, [
+    parts, pedal_at, _ = chain(0, [
         (piece(p, P_MELODY - E, 44.75, up, fade_out=.15), 3, -3),
         (piece(p, P_BUILD - E, 81.3, up, fade_out=.15), 3.5, -3),
-        (piece(p, t - E, t + 6, [(t, 7), (t + 1.5, 6), (t + 3, 0), (t + 4.5, -10), (t + 6, -30)], fade_out=.8), 0, 0)])
-    mia_at = pedal_at + 2.2
-    return lay(parts + [(mia_at, piece(m, M_THEME - E, 87.5, [(t, g + 2) for t, g in MIA_LEVEL], fade_out=1))]), mia_at, end
+        (piece(p, P_PEDAL - E, home + pulse - E, [(0, 7)], fade_out=.06), 0, 0)])
+    at, figure = parts.pop()
+    parts += with_ring(at, figure, 8.0, 3, take=.27)
+    mia_at = pedal_at + 6 * pulse
+    return lay(parts + [(mia_at, piece(m, M_THEME - E, 87.5, [(t, g + 2) for t, g in MIA_LEVEL], fade_out=1))]), \
+        mia_at, mia_at + 1
 
 
 def pool_mia_answer(p, m):
