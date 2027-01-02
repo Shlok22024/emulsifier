@@ -10,6 +10,7 @@ import soundfile as sf
 
 from .analysis import ROOT, Song, analyse
 from .audio import SR
+from .cinematic import GOOD_MATCH, Scene
 from .library import add_mix
 from .planner import ECHO, blend, choose, nearest_bar, slides
 from .render import blend_voices, render
@@ -44,7 +45,19 @@ def song_name(path: Path) -> str:
         return path.stem
 
 
+def scene_report(a: Song, b: Song, p: Scene, mix) -> str:
+    lines = [f"{short_title(a.name)}: plays {clock(p.start)}-{clock(p.chord)}",
+             f"{short_title(b.name)}: enters at {clock(p.entry)}, plays until {clock(p.end)}", "",
+             f"Transition: {p.kind}{' after a small figure' if p.figure else ''}, at {clock(mix.start)}-{clock(mix.end)}",
+             f"Mix length: {clock(mix.audio.shape[1] / SR)}", f"Notes in common: {p.match * 100:.0f}%"]
+    if p.match < GOOD_MATCH:
+        lines.append("Warning: no good meeting point was found. These songs may not suit each other.")
+    return "\n".join(lines + [f"Engine rating: {p.score:.2f}", ""])
+
+
 def report(a: Song, b: Song, p, mix) -> str:
+    if isinstance(p, Scene):
+        return scene_report(a, b, p, mix)
     start = 0.0 if p.a_in == 0 else a.bar_time(p.a_in)
     lines = [f"{short_title(a.name)}: {a.bpm:.1f} BPM, plays {clock(start)}-{clock(a.bar_time(p.a_exit))}",
              f"{short_title(b.name)}: {b.bpm:.1f} BPM, lands at {clock(b.bar_time(p.b_land))}, "
@@ -98,6 +111,9 @@ def main() -> int:
             return 1
     else:
         plans = choose(a, b, args.versions, args.can_cut)
+    if not plans:
+        print("No good meeting point was found between these songs.", file=sys.stderr)
+        return 1
     for plan in plans:
         mix = render(a, b, plan)
         text = report(a, b, plan, mix)

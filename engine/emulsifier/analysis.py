@@ -44,6 +44,7 @@ class Song:
     onsets: np.ndarray = field(default=None)       # per bar: notes started by "other"
     phrase: int = 0                                # 8-bar phrases start at this bar, modulo 8
     peaks: list = field(default_factory=list)      # (first bar, end bar, strength <= 0)
+    beatless: bool = False                         # no beat could be found; the bars are only a ruler
 
     @property
     def bars(self) -> int:
@@ -433,6 +434,14 @@ def describe(name, mix, stems, beats, downbeats, meter) -> Song:
     return song
 
 
+def ruled(name, mix, stems) -> Song:
+    """A song without a beat, such as a slow film score. Evenly spaced bars of 2 s only serve as a ruler."""
+    beats = np.arange(0, mix.shape[1] / SR - 0.05, 0.5)
+    song = describe(name, mix, stems, beats, np.arange(0, len(beats), 4), 4)
+    song.beatless = True
+    return song
+
+
 def analyse(path) -> Song:
     path = Path(path)
     mix = load(path)
@@ -451,7 +460,7 @@ def analyse(path) -> Song:
         np.savez(cached, beats=raw, downbeats=down,
                  **{n: np.clip(s * 16384, -32768, 32767).astype(np.int16) for n, s in stems.items()})
     if len(raw) < 32:
-        raise ValueError(f"No steady beat found in {path.name}.")
+        return ruled(path.stem, mix, stems)
     beats = click_grid(steady_tempo(fill_gaps(raw)), raw, mix.shape[1] / SR, down)
     beats = recover_start(smooth_grid(beats), mix)
     beats = align_to_drums(beats, stems["drums"])
@@ -459,5 +468,5 @@ def analyse(path) -> Song:
     if len(down) >= 2:
         downbeats = settle_downbeat(beats, downbeats, meter, down, stems)
     if len(downbeats) < 9:
-        raise ValueError(f"Too few bars found in {path.name}.")
+        return ruled(path.stem, mix, stems)
     return describe(path.stem, mix, stems, beats, downbeats, meter)

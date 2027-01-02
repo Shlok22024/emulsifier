@@ -257,6 +257,15 @@ def choose(a: Song, b: Song, versions: int = 1, can_cut: bool = False) -> list:
     With `can_cut`, A is known not to need its beginning, so every version starts well into it.
     """
     from .blend import blends       # it builds on this module
+    from .cinematic import choose_scenes
+    from .score import is_cinematic
+
+    # Bars and drums mean nothing in film scores or solo piano, so those get their own rules.
+    if is_cinematic(a) or is_cinematic(b):
+        found = choose_scenes(a, b, versions, can_cut)
+        # A song with drums may never come to rest. It can still leave by the usual rules; film music may not.
+        if found or is_cinematic(a):
+            return found
 
     def rank(top=None):
         return sorted(candidates(a, b, top) + blends(a, b, top), key=lambda p: -p.score)

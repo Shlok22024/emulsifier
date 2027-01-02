@@ -43,6 +43,7 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - **Beat grid:** the whole song is counted at one tempo, a missed first beat is added back, and bar lines follow the song's sections when the beat finder is divided. If a song was made to a fixed click and the count slips, the click is used instead.
 - **Peaks:** loud, sung, repeated sections, plus the 8 bars after a clear bass drop. Hearing a second peak is worth extra.
 - **Two versions:** one starts A from its beginning, the other well into the song (past the first eighth, wherever sounds good, not necessarily the middle).
+- **Film music and solo piano** (no steady drums, no singer): worked out in seconds and notes, not bars. Never an echo, never a silence. Best is a last chord that rings about a second longer, then a theme that shares its notes (70% or more). A small leftover figure is heard once and lands on its home note. Next best: B rises under A's long last chord. Last: B's entrance replaces A's final hit. A is gone within seconds, and B enters as loud as A ends. Without a good meeting point the engine says so.
 - **Melodic blend:** starts where A's singer rests for a bar or more, and arrives where B's band lands or its singer enters. At least a bar of music between the singers, a beat from either song under the landing, and never more than 4.5 dB thinner than the songs. Song A starts with a little music before a line. Song B never stops just before its big moment.
 - **Song starts:** `--can-cut` says that A does not need its beginning.
 - **Echo:** if A's singer has just begun a new line, that line is left out. A must leave on a loud beat, so there is something to echo. If B's riff starts just before the bar, those notes come in without drums.
@@ -71,7 +72,8 @@ Tuned by listening. The values are at the top of `planner.py` and `analysis.py`.
 - [x] Khair Mangda and Chunar, both directions, two melodic blends each. All four approved 2027-01-01, with blend points picked by hand.
 - [x] The engine finds melodic blend points itself and offers the style without being asked.
 - [x] Shlok's next combination, with no times or styles chosen by Claude: In The Pool and Mia & Sebastian's Theme, 2027-01-01. **Failed, all four rejected.** Without singers or drums the engine fell back to echo out, and it compared neither notes nor phrase endings.
-- [ ] Music without singers or drums: four hand-made blends (`experiments/cinematic_blends.py`) judged 2027-01-01. Approved: answered chord (best) and rising underneath. Shared notes and resolved chord were repaired and await a second verdict. Learned: the first song fades within seconds of the second entering, and the second enters as loud as the first ends. A repeating figure in the first song is heard once, its home note is held, and the second song enters on its pulse. Only what Shlok approves becomes engine rules. Then this pair without help, then two unseen soundtracks.
+- [x] Music without singers or drums: four hand-made blends approved 2027-01-01, then turned into engine rules (`score.py`, `cinematic.py`). Given only the two songs, the engine finds all four approved handovers itself.
+- [ ] Blind test on two unseen soundtracks: Hedwig's Theme and the Imperial March. No tuning beforehand.
 - [ ] Shlok adds songs and names combinations as `Song A -> Song B`.
 - [ ] Two mixes per combination, in different styles, best first. Where possible one starts song A from its beginning and the other partway in.
 - [ ] Batches of 4-5 combinations. Fix what he finds before the next batch.

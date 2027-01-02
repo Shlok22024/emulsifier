@@ -8,6 +8,7 @@ from scipy.signal import butter, sosfilt, sosfiltfilt
 
 from .analysis import STEMS, Song
 from .audio import SR, loudness
+from .cinematic import render_scene
 from .planner import BLEND, ECHO, HANDOVER, SLIDE, Plan
 
 EDGE = int(0.012 * SR)      # crossfade that ends exactly on each join
@@ -373,7 +374,9 @@ def _lift(a: Song, b: Song, p: Plan, gain_a, gain_b) -> float:
     return 10 ** (np.clip(gap - 1, 0, 3 if p.kind == BLEND else 6) / 20)
 
 
-def render(a: Song, b: Song, p: Plan) -> Mix:
+def render(a: Song, b: Song, p) -> Mix:
+    if not isinstance(p, Plan):
+        return Mix(*render_scene(a, b, p))
     begin = 0 if p.a_in == 0 else int(round(a.bar_time(p.a_in) * SR))
     leave = int(round(a.bar_time(p.a_exit) * SR))
     natural_end = p.b_out == b.bars
