@@ -72,3 +72,12 @@ def test_hidden_songs_are_never_in_a_batch():
     files = {"old bollywood": [f"o/{i}" for i in range(100)]}
     s = choose(files, {f"o/{i}": str(i // 4) for i in range(100)})
     assert sum(v == "hidden" for v in s.values()) == 10 and sum(v == 3 for v in s.values()) == 10
+
+
+def test_rhythm_hears_at_which_delay_a_sound_returns():
+    import torch
+    from judge.model import Rhythm
+    clicks = torch.zeros(1, 1, 512)
+    clicks[..., ::20] = 1
+    heard = Rhythm().overlay(clicks, clicks, range(1, 89))[0, 0, :, 64]
+    assert sorted((heard.topk(4).indices + 1).tolist()) == [20, 40, 60, 80]

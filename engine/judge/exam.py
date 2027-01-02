@@ -1,6 +1,8 @@
 """The exam: passages of the hidden songs, damaged as real audio, that the judge has never heard.
 
 python -m judge.exam make             renders the exam once
+python -m judge.exam practice 0 1 2   renders passages of the training songs in the same way, to practise on
+python -m judge.exam check <tag>      tests the judge on held-back training passages only
 python -m judge.exam <tag>            marks fault-<tag>.pt and fit-<tag>.pt
 """
 
@@ -10,7 +12,7 @@ import sys
 import zlib
 from concurrent.futures import ProcessPoolExecutor
 
-if "make" in sys.argv or os.environ.get("JUDGE_CPU"):
+if {"make", "practice"} & set(sys.argv) or os.environ.get("JUDGE_CPU"):
     os.environ["CUDA_VISIBLE_DEVICES"] = ""                      # many small jobs: the processor is enough
 
 import numpy as np
@@ -20,11 +22,13 @@ from emulsifier.analysis import hear
 from emulsifier.audio import SR, load
 
 from .examples import FAULTS, FPS, LENGTH, T, Heard, fault_example, fit_example
-from .features import DEVICE, PAD, ROWS, SPAN, FLOOR, STEMS, encode, power
+from .features import DEVICE, PAD, ROWS, STEMS, encode, power
 from .prepare import HEARD, file_for
 from .songs import TRAINING, members
 
 EXAM = HEARD / "exam"
+PRACTICE = HEARD / "practice"
+EACH, HELD = (96, 54), 6                 # fault and fit passages per training song; every sixth is never trained on
 FIT_KINDS = ("same", "bars", "bars", "bars", "late", "late", "speed", "pitch", "pitch", "bars, pitch")
 N = int(LENGTH * SR)
 
@@ -77,8 +81,9 @@ def seen(audio, reference) -> np.ndarray:
     return np.stack([encode(power(a), reference)[PAD:PAD + ROWS, :T] for a in audio])
 
 
-def sit(name: str) -> None:
-    out = EXAM / (name.replace("/", "__") + ".npz")
+def sit(name: str, practice=False) -> None:
+    where = PRACTICE if practice else EXAM
+    out = where / (name.replace("/", "__") + ".npz")
     if out.exists():
         return
     torch.set_num_threads(1)
@@ -87,11 +92,14 @@ def sit(name: str) -> None:
     mix = load(TRAINING / name)
     _, _, stems = hear(TRAINING / name, mix)
     stems["other"] = mix - stems["drums"] - stems["bass"] - stems["vocals"]
-    rng = np.random.default_rng(zlib.crc32(name.encode()))
-    tests = [fault_example(song, rng, f, e) for f, e in [("", False)] * 3 + [("", True)] * 4 + [(f, None) for f in FAULTS for _ in range(2)]]
-    tests += [fit_example(song, rng, k) for k in FIT_KINDS]
+    rng = np.random.default_rng(zlib.crc32((name + "practice" * practice).encode()))
+    if practice:
+        tests = [fault_example(song, rng) for _ in range(EACH[0])] + [fit_example(song, rng) for _ in range(EACH[1])]
+    else:
+        tests = [fault_example(song, rng, f, e) for f, e in [("", False)] * 3 + [("", True)] * 4 + [(f, None) for f in FAULTS for _ in range(2)]]
+        tests += [fit_example(song, rng, k) for k in FIT_KINDS]
     heard = np.stack([seen(render(x, stems), reference) for x in tests])
-    EXAM.mkdir(parents=True, exist_ok=True)
+    where.mkdir(parents=True, exist_ok=True)
     part = out.with_suffix(".part.npz")
     np.savez(part, heard=heard, fit=np.array([bool(x.side) for x in tests]), kind=np.array([x.kind for x in tests]),
              faults=np.stack([x.faults for x in tests]), answer=np.array([[x.timing, x.harmony] for x in tests], np.float32))
@@ -101,13 +109,8 @@ def sit(name: str) -> None:
 
 # ---------- marking ----------
 
-def to_net(heard):
-    from .model import to_input
-    x = torch.from_numpy(heard).to(DEVICE).float() * (SPAN / 255) + FLOOR
-    return to_input(10 ** (x / 10))
-
-
 def run(model, heard, size=32):
+    from .model import to_net
     with torch.inference_mode(), torch.autocast(DEVICE, torch.float16, enabled=DEVICE == "cuda"):
         return torch.cat([model(to_net(heard[i:i + size])).float().cpu() for i in range(0, len(heard), size)]).numpy()
 
@@ -130,21 +133,21 @@ def best_cut(score, truth):
     return float(cuts[np.argmax([(score[truth == 1] > c).mean() + (score[truth == 0] <= c).mean() for c in cuts])])
 
 
-def settle(models, batches, rounds=24):
-    """Where to draw the line for each answer, from new examples of the training songs, never from the exam."""
-    from .train import evenly, inputs, listen, make
-    songs = listen([n for b in batches for n in members(b)])
-    p, cuts = evenly(songs), {}
+def settle(models, batches):
+    """Where to draw the line for each answer, from rendered passages of the training songs that were not trained on,
+    never from the exam."""
+    from .train import Practice
+    cuts = {}
     for task, model in models.items():
-        score, truth = [], []
-        for i in range(rounds):
-            arrays, who, y = make(task, songs, p, 7 * 10 ** 8 + i)
-            with torch.inference_mode():
-                o = model(inputs(task, arrays, who)).float().cpu()
-            score.append(o.amax(-1) if task == "fault" else o)
-            truth.append(y.amax(-1) if task == "fault" else y)
-        score, truth = torch.cat(score).numpy(), torch.cat(truth).numpy()
-        cuts[task] = [best_cut(score[k, i], truth[k, i]) for i in range(score.shape[1]) for k in [~np.isnan(truth[:, i])]]
+        held = Practice(task, batches, held=True)
+        score, truth = run(model, held.heard), held.y
+        if task == "fault":
+            score, truth = score.max(-1), truth.max(-1)
+        cuts[task] = []
+        for i in range(score.shape[1]):
+            k = ~np.isnan(truth[:, i])
+            cuts[task].append(best_cut(score[k, i], truth[k, i]))
+            print(f"held back, {task} {i}: AUC {auc(score[k, i], truth[k, i]):.2f}, {int(truth[k, i].sum())} bad of {k.sum()}")
     return cuts
 
 
@@ -202,5 +205,11 @@ if __name__ == "__main__":
     if sys.argv[1] == "make":
         with ProcessPoolExecutor(4) as pool:
             list(pool.map(sit, [n for n in members("hidden") if file_for(n).exists()]))
+    elif sys.argv[1] == "practice":
+        names = [n for b in sys.argv[2:] for n in members(int(b)) if file_for(n).exists()]
+        with ProcessPoolExecutor(5) as pool:
+            list(pool.map(sit, names, [True] * len(names)))
+    elif sys.argv[1] == "check":
+        settle({t: get(t, sys.argv[2]) for t in ("fault", "fit")}, [int(c) for c in sys.argv[2].split("-")[0][1:]])
     else:
         mark(sys.argv[1])
