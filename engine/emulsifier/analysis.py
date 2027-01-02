@@ -442,23 +442,30 @@ def ruled(name, mix, stems) -> Song:
     return song
 
 
+def hear(path, mix):
+    """Beats, downbeats and stems from the models, kept in the cache after the first time."""
+    path = Path(path)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    cached = CACHE / f"{digest}.npz"
+    if cached.exists():
+        with np.load(cached) as f:
+            return f["beats"], f["downbeats"], {n: f[n].astype(np.float32) / 16384 for n in STEMS}
+    raw, down = detect_beats(mix)
+    stems = separate(mix)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    unfinished = CACHE / f"{digest}.part.npz"
+    np.savez(unfinished, beats=raw, downbeats=down,
+             **{n: np.clip(s * 16384, -32768, 32767).astype(np.int16) for n, s in stems.items()})
+    unfinished.replace(cached)
+    return raw, down, stems
+
+
 def analyse(path) -> Song:
     path = Path(path)
     mix = load(path)
     if mix.shape[1] < 30 * SR:
         raise ValueError(f"{path.name} is shorter than 30 seconds.")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-    cached = CACHE / f"{digest}.npz"
-    if cached.exists():
-        with np.load(cached) as f:
-            raw, down = f["beats"], f["downbeats"]
-            stems = {n: f[n].astype(np.float32) / 16384 for n in STEMS}
-    else:
-        raw, down = detect_beats(mix)
-        stems = separate(mix)
-        CACHE.mkdir(parents=True, exist_ok=True)
-        np.savez(cached, beats=raw, downbeats=down,
-                 **{n: np.clip(s * 16384, -32768, 32767).astype(np.int16) for n, s in stems.items()})
+    raw, down, stems = hear(path, mix)
     if len(raw) < 32:
         return ruled(path.stem, mix, stems)
     beats = click_grid(steady_tempo(fill_gaps(raw)), raw, mix.shape[1] / SR, down)
