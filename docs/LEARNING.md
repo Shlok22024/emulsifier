@@ -65,10 +65,10 @@ Right = average of faults found and good passages passed, on 30 hidden songs. Gu
 | Good passages with a false alarm | 98% | 76% | 67% |
 
 - v2 also practises on rendered audio of the training songs, and has a part that compares attacks at every delay. Both came from weaknesses seen in the first exam, so the hidden songs are no longer a fully untouched test.
-- **Not usable as a judge of whole mixes yet.** On 24 graded mixes with singing and drums it reports faults at the transition of 12 of 14 approved and all 10 rejected ones, including all four Khair Mangda and Chunar blends. It also reports faults in untouched parts of the mixes. Only loudness jumps differ clearly: 1 of 14 approved, 7 of 10 rejected, but all rejected ones are echo outs, so this may only recognise that style.
+- **Not usable as a judge of whole mixes yet.** On 24 graded mixes with singing and drums it reports faults at the transition of 11 of 14 approved and all 10 rejected ones, including all four Khair Mangda and Chunar blends. It also reports faults in untouched parts of the mixes. Only loudness jumps differ clearly: 1 of 14 approved, 7 of 10 rejected, but all rejected ones are echo outs, so this may only recognise that style.
 - **Question without a hint:** with Billie Jean's drums, bass and music under Ek Pal Ka Jeena's music and singer, the bar at 0:39 ranks 2nd of 163, and 1st on notes alone. For seven other songs it ranks 22nd to 142nd. With only Billie Jean's singer over Ek Pal's band it ranks 57th. One question is not proof. The passage has almost no bass or singing, so there is little in it to clash.
 - Key clash is the weakest and causes many of the false alarms. It gained most from more songs.
-- The graphics card logged 1040 driver faults in two spells, both while it ran beside another heavy job, and became many times slower. None during training alone. Run one heavy job at a time. Songs prepared after the first spell were compared with fresh ones and are fine; those from the second spell were not compared.
+- The graphics card logged 1040 driver faults in two spells, both while it ran beside another heavy job, and became many times slower. None during training alone. Run one heavy job at a time. Nine songs from during or after the spells were compared with fresh ones and show no damage.
 
 ## Known risks
 
