@@ -84,15 +84,16 @@ def chain(at, pieces):
 
 
 def pool_mia_shared_notes(p, m):
-    """Mia's quiet opening is played over In The Pool's repeating G#, which Mia also plays.
-    Mia's third phrase falls where In The Pool's C# joins. In The Pool then fades under Mia's theme."""
+    """In The Pool's loud part ends on a held chord and only its repeating G# is left. That fades away within
+    seconds while Mia's theme, which also uses the G#, rises out of it. Only one song leads at any time."""
     up = [(0, 4), (55, 4), (63, 2)]
+    t = P_PEDAL
     parts, pedal_at, end = chain(0, [
         (piece(p, P_MELODY - E, 44.75, up, fade_out=.15), 3, -3),
         (piece(p, P_BUILD - E, 81.3, up, fade_out=.15), 3.5, -3),
-        (piece(p, P_PEDAL - E, 111.9, [(0, 8), (94, 6), (100, 4), (105, -6), (111.9, -40)], fade_out=1), 0, 0)])
-    mia_at = pedal_at + P_CSHARP - P_PEDAL - M_THIRD
-    return lay(parts + [(mia_at, piece(m, 0, 87.5, [(t, g + 2) for t, g in MIA_LEVEL], fade_out=1))]), mia_at, end
+        (piece(p, t - E, t + 6, [(t, 7), (t + 1.5, 6), (t + 3, 0), (t + 4.5, -10), (t + 6, -30)], fade_out=.8), 0, 0)])
+    mia_at = pedal_at + 2.2
+    return lay(parts + [(mia_at, piece(m, M_THEME - E, 87.5, [(t, g + 2) for t, g in MIA_LEVEL], fade_out=1))]), mia_at, end
 
 
 def pool_mia_answer(p, m):
@@ -107,16 +108,19 @@ def pool_mia_answer(p, m):
     return lay(parts + [(mia_at, piece(m, M_THEME - E, 87.5, MIA_LEVEL, fade_out=1))]), mia_at, end
 
 
-def closing(p):
-    return [(piece(p, P_PEAK - E, 176.6, [(0, 0), (172, 0), (176, 3)], fade_out=.4), 4, -2),
-            (piece(p, P_CLOSING - E, 241.5, [(0, 4)], fade_out=2), 0, 0)]
+def closing(p, entry=0, later=0):
+    """In The Pool from its peak to its end. entry: dB when it comes in. later: dB from 25 s on."""
+    return [(piece(p, P_PEAK - E, 176.6, [(P_PEAK + 4, entry), (P_PEAK + 25, later), (172, later), (176, later + 3)],
+                   fade_out=.4), 4, -2),
+            (piece(p, P_CLOSING - E, 241.5, [(0, later + 4)], fade_out=2), 0, 0)]
 
 
 def mia_pool_resolve(p, m):
-    """Mia stops on a tense C# chord. In The Pool's great chord arrives exactly where Mia's last note falls."""
+    """Mia stops on a tense C# chord. In The Pool's great chord arrives exactly where Mia's last note falls,
+    as loud as Mia was, not louder."""
     first = piece(m, 0.3, M_LAST - E, MIA_LEVEL, fade_out=.05)
     at = first.shape[1] / SR
-    parts, _, _ = chain(at, closing(p))
+    parts, _, _ = chain(at, closing(p, entry=-5.5, later=-4))
     return lay(with_ring(0, first, 2.0, -6) + parts), at, at + 2
 
 
